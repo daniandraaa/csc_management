@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, useContext, useState, useEffect, ReactNode } from 'react'
+import { createContext, useContext } from 'react'
 import { supabase } from './supabase'
 import { Season } from './types'
 
@@ -21,22 +21,27 @@ export interface CurrentUser {
 
 interface AuthContextType {
     currentUser: CurrentUser | null
+    /** Always the single season marked active in Kelola Season; never chosen by the user. */
     currentSeason: Season | null
     availableSeasons: Season[]
+    /** Set when the active season cannot be determined (0 or >1 active, or load failure). */
+    seasonError: string | null
+    /** Shown on the login page after a stored session was rejected. */
+    sessionNotice: string | null
     loading: boolean
-    login: (memberId: string, seasonId?: string) => Promise<void>
+    login: (memberId: string, seasonId: string) => Promise<void>
     logout: () => void
-    switchSeason: (seasonId: string) => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextType>({
     currentUser: null,
     currentSeason: null,
     availableSeasons: [],
+    seasonError: null,
+    sessionNotice: null,
     loading: true,
     login: async () => { },
     logout: () => { },
-    switchSeason: async () => { },
 })
 
 export function useCurrentUser() {
@@ -46,113 +51,86 @@ export function useCurrentUser() {
 
 export { AuthContext }
 
-export async function fetchSeasons(): Promise<{ active: Season | null; all: Season[] }> {
+export const SEASON_LOAD_FAILED = 'Gagal memuat periode aktif. Silakan coba lagi atau hubungi administrator.'
+export const NO_ACTIVE_SEASON = 'Belum ada periode aktif. Hubungi BOE untuk mengaktifkan periode di Kelola Season.'
+export const MULTIPLE_ACTIVE_SEASONS = 'Terdapat lebih dari satu periode aktif. Hubungi BOE untuk memperbaikinya di Kelola Season.'
+export const SESSION_ENDED = 'Sesi Anda berakhir karena akun tidak terdaftar pada periode aktif. Silakan masuk kembali.'
+
+/** Resolves the one active season. Fails closed when there are 0 or more than 1. */
+export async function fetchSeasons(): Promise<{ active: Season | null; all: Season[]; error: string | null }> {
     try {
         const { data, error } = await supabase
             .from('seasons')
             .select('*')
             .order('year_start', { ascending: false })
-
-        if (!error && data && data.length > 0) {
-            const active = (data as Season[]).find((s: Season) => s.is_active) || (data[0] as Season)
-            return { active, all: data as Season[] }
-        }
+        if (error || !data) return { active: null, all: [], error: SEASON_LOAD_FAILED }
+        const all = data as Season[]
+        const actives = all.filter((s: Season) => s.is_active === true)
+        if (actives.length === 0) return { active: null, all, error: NO_ACTIVE_SEASON }
+        if (actives.length > 1) return { active: null, all, error: MULTIPLE_ACTIVE_SEASONS }
+        return { active: actives[0], all, error: null }
     } catch (e) {
-        console.warn('Could not fetch seasons, using fallback season:', e)
+        console.warn('Could not fetch seasons:', e)
+        return { active: null, all: [], error: SEASON_LOAD_FAILED }
     }
-
-    // Default Fallback Season if migration has not been applied yet
-    const fallback: Season = {
-        id: 'default-season-2025-2026',
-        name: 'Periode 2025/2026',
-        cabinet_name: 'Kabinet Dormant Sparks',
-        motto: 'The Dormants of Impactful Sparks Ecosystem',
-        year_start: 2025,
-        year_end: 2026,
-        theme_color: '#991b1b',
-        logo_url: '/logo.png',
-        is_active: true,
-        status: 'active',
-        feature_flags: {},
-        archived_at: null,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString()
-    }
-    return { active: fallback, all: [fallback] }
 }
 
-export async function loginUser(memberId: string, seasonId?: string): Promise<CurrentUser | null> {
-    // Attempt query with current_season_id, fallback if column does not exist yet
-    let memberData: any = null
-    const { data: mWithSeason, error: errSeason } = await supabase
-        .from('members')
-        .select('id, full_name, email, role, department, position, photo_url, whatsapp, kas_monthly_amount, current_season_id')
-        .eq('id', memberId)
-        .single()
+let authRevision = 0
 
-    if (!errSeason && mWithSeason) {
-        memberData = mWithSeason
-    } else {
-        const { data: mFallback } = await supabase
+export async function loginUser(memberId: string, seasonId?: string, isCurrent: () => boolean = () => true): Promise<CurrentUser | null> {
+    // The existing schema binds each account row to exactly one season.
+    // Never retry an unscoped query when season/password schema is unavailable.
+    if (!isCurrent()) return null
+    logoutUser()
+    const revision = authRevision
+    if (!memberId || !seasonId) return null
+    let memberData: any
+    let membership: any
+    let seasonDetails: Season
+    try {
+        const memberResult = await supabase
             .from('members')
-            .select('id, full_name, email, role, department, position, photo_url, whatsapp, kas_monthly_amount')
+            .select('id, full_name, email, role, department, position, photo_url, whatsapp, kas_monthly_amount, current_season_id, is_active')
             .eq('id', memberId)
+            .eq('current_season_id', seasonId)
+            .eq('is_active', true)
             .single()
-        memberData = mFallback
-    }
+        if (memberResult.error || !memberResult.data || memberResult.data.current_season_id !== seasonId || memberResult.data.is_active !== true) return null
+        memberData = memberResult.data
 
-    if (!memberData) return null
+        // The season must still be the active one (it may have changed in Kelola Season mid-flow).
+        const seasonResult = await supabase.from('seasons').select('*').eq('id', seasonId).eq('is_active', true).single()
+        if (seasonResult.error || !seasonResult.data || seasonResult.data.is_active !== true) return null
+        seasonDetails = seasonResult.data
 
-    // Check specific season membership if seasons are active
-    let effectiveRole = memberData.role
-    let effectiveDept = memberData.department
-    let effectivePos = memberData.position
-    let targetSeasonId = seasonId || memberData.current_season_id || null
-
-    let seasonDetails: Season | null = null
-
-    if (targetSeasonId === 'default-season-2025-2026') {
-        const { active } = await fetchSeasons()
-        seasonDetails = active
-    } else if (targetSeasonId) {
-        // Try to get season details
-        const { data: sData } = await supabase
-            .from('seasons')
-            .select('*')
-            .eq('id', targetSeasonId)
-            .single()
-        if (sData) seasonDetails = sData
-
-        // Check if there is an explicit season membership override
-        const { data: membership } = await supabase
+        const membershipResult = await supabase
             .from('season_memberships')
             .select('role, department, position, is_active')
             .eq('member_id', memberId)
-            .eq('season_id', targetSeasonId)
+            .eq('season_id', seasonId)
             .single()
-
-        if (membership) {
-            effectiveRole = membership.role || effectiveRole
-            effectiveDept = membership.department || effectiveDept
-            effectivePos = membership.position || effectivePos
-        }
+        if (membershipResult.error || !membershipResult.data || membershipResult.data.is_active !== true) return null
+        membership = membershipResult.data
+    } catch {
+        return null
     }
 
     const user: CurrentUser = {
         id: memberData.id,
         full_name: memberData.full_name,
         email: memberData.email,
-        role: effectiveRole,
-        department: effectiveDept,
-        position: effectivePos,
+        role: membership.role || memberData.role,
+        department: membership.department || memberData.department,
+        position: membership.position ?? memberData.position,
         photo_url: memberData.photo_url,
         whatsapp: memberData.whatsapp,
         kas_monthly_amount: memberData.kas_monthly_amount,
-        season_id: targetSeasonId || null,
+        season_id: seasonId,
         season_name: seasonDetails?.name || null,
         cabinet_name: seasonDetails?.cabinet_name || null,
     }
 
+    if (revision !== authRevision || !isCurrent()) return null
     localStorage.setItem('csc_current_user', JSON.stringify(user))
     if (seasonDetails) {
         localStorage.setItem('csc_current_season', JSON.stringify(seasonDetails))
@@ -161,6 +139,7 @@ export async function loginUser(memberId: string, seasonId?: string): Promise<Cu
 }
 
 export function logoutUser() {
+    authRevision++
     localStorage.removeItem('csc_current_user')
     localStorage.removeItem('csc_current_season')
 }
@@ -171,19 +150,6 @@ export function getStoredUser(): CurrentUser | null {
     if (stored) {
         try {
             return JSON.parse(stored) as CurrentUser
-        } catch {
-            return null
-        }
-    }
-    return null
-}
-
-export function getStoredSeason(): Season | null {
-    if (typeof window === 'undefined') return null
-    const stored = localStorage.getItem('csc_current_season')
-    if (stored) {
-        try {
-            return JSON.parse(stored) as Season
         } catch {
             return null
         }

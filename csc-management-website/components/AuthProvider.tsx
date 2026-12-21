@@ -1,15 +1,15 @@
 'use client'
 
-import { useState, useEffect, ReactNode } from 'react'
+import { useState, useEffect, useRef, ReactNode } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { 
     AuthContext, 
     CurrentUser, 
     getStoredUser, 
-    getStoredSeason, 
     fetchSeasons, 
     loginUser, 
-    logoutUser 
+    logoutUser,
+    SESSION_ENDED,
 } from '@/lib/auth'
 import { Season } from '@/lib/types'
 
@@ -17,22 +17,39 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null)
     const [currentSeason, setCurrentSeason] = useState<Season | null>(null)
     const [availableSeasons, setAvailableSeasons] = useState<Season[]>([])
+    const [seasonError, setSeasonError] = useState<string | null>(null)
+    const [sessionNotice, setSessionNotice] = useState<string | null>(null)
     const [loading, setLoading] = useState(true)
+    const authOperation = useRef(0)
     const pathname = usePathname()
     const router = useRouter()
 
     useEffect(() => {
+        const operation = ++authOperation.current
+        const isCurrent = () => operation === authOperation.current
         async function initAuth() {
             const storedUser = getStoredUser()
-            const storedSeason = getStoredSeason()
-            const { active, all } = await fetchSeasons()
+            // The season is always derived from the database (seasons.is_active), never from storage.
+            const { active, all, error } = await fetchSeasons()
 
+            if (!isCurrent()) return
             setAvailableSeasons(all)
-            setCurrentSeason(storedSeason || active)
-            setCurrentUser(storedUser)
+            setSeasonError(error)
+            let validatedUser: CurrentUser | null = null
+            if (storedUser?.id && active && storedUser.season_id === active.id) {
+                validatedUser = await loginUser(storedUser.id, active.id, isCurrent)
+            }
+            if (!isCurrent()) return
+            if (!validatedUser) {
+                logoutUser()
+                if (storedUser) setSessionNotice(SESSION_ENDED)
+            }
+            setCurrentSeason(active)
+            setCurrentUser(validatedUser)
             setLoading(false)
         }
         initAuth()
+        return () => { authOperation.current++ }
     }, [])
 
     useEffect(() => {
@@ -48,38 +65,25 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
         }
     }, [loading, currentUser, pathname, router])
 
-    async function login(memberId: string, seasonId?: string) {
-        const targetSeasonId = seasonId || currentSeason?.id
-        const user = await loginUser(memberId, targetSeasonId)
-        if (user) {
-            setCurrentUser(user)
-            if (targetSeasonId && targetSeasonId !== currentSeason?.id) {
-                const s = availableSeasons.find((item: Season) => item.id === targetSeasonId)
-                if (s) setCurrentSeason(s)
-            }
-            router.push('/dashboard')
+    async function login(memberId: string, seasonId: string) {
+        if (!currentSeason || seasonId !== currentSeason.id) {
+            throw new Error('Periode aktif telah berubah. Muat ulang halaman lalu coba lagi.')
         }
-    }
-
-    async function switchSeason(seasonId: string) {
-        const s = availableSeasons.find((item: Season) => item.id === seasonId)
-        if (!s) return
-
-        setCurrentSeason(s)
-        localStorage.setItem('csc_current_season', JSON.stringify(s))
-
-        // If user is logged in, reload their membership profile under the new season
-        if (currentUser) {
-            const updatedUser = await loginUser(currentUser.id, seasonId)
-            if (updatedUser) {
-                setCurrentUser(updatedUser)
-            }
+        const operation = ++authOperation.current
+        const isCurrent = () => operation === authOperation.current
+        const user = await loginUser(memberId, seasonId, isCurrent)
+        if (!isCurrent()) return
+        if (!user) {
+            setCurrentUser(null)
+            throw new Error('Akun tidak aktif atau tidak terdaftar pada periode aktif. Muat ulang halaman lalu coba lagi.')
         }
-        // Refresh router so current page data re-queries with new season scope
-        router.refresh()
+        setSessionNotice(null)
+        setCurrentUser(user)
+        router.push('/dashboard')
     }
 
     function logout() {
+        authOperation.current++
         logoutUser()
         setCurrentUser(null)
         router.push('/login')
@@ -108,10 +112,11 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
             currentUser, 
             currentSeason, 
             availableSeasons, 
+            seasonError,
+            sessionNotice,
             loading, 
             login, 
             logout, 
-            switchSeason 
         }}>
             {children}
         </AuthContext.Provider>

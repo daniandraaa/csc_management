@@ -1,8 +1,8 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { supabase } from '@/lib/supabase'
-import { useCurrentUser } from '@/lib/auth'
+import { useCurrentUser, fetchSeasons } from '@/lib/auth'
 import { hashPassword, verifyPassword } from '@/lib/password'
 import { Users, LogIn, Shield, Building2, Lock, Eye, EyeOff, KeyRound } from 'lucide-react'
 
@@ -31,6 +31,16 @@ export default function LoginPage() {
     const [loading, setLoading] = useState(true)
     const [selectedId, setSelectedId] = useState('')
     const [loggingIn, setLoggingIn] = useState(false)
+    const authPending = useRef(false)
+    const authActive = useRef(true)
+    useEffect(() => {
+        authActive.current = true
+        return () => { authActive.current = false }
+    }, [])
+    function setAuthPending(pending: boolean) {
+        authPending.current = pending
+        setLoggingIn(pending)
+    }
     const [step, setStep] = useState<LoginStep>('select')
     const [password, setPassword] = useState('')
     const [newPassword, setNewPassword] = useState('')
@@ -39,61 +49,61 @@ export default function LoginPage() {
     const [showNewPassword, setShowNewPassword] = useState(false)
     const [error, setError] = useState('')
     const [mounted, setMounted] = useState(false)
-    const { login, availableSeasons, currentSeason } = useCurrentUser()
-    const [selectedSeasonId, setSelectedSeasonId] = useState<string>('')
+    const { login, currentSeason, seasonError, sessionNotice } = useCurrentUser()
+    // The login season is always the single active season (set only in Kelola Season).
+    const selectedSeasonId = seasonError ? '' : currentSeason?.id || ''
 
     // Prevent hydration mismatch - only render after client mount
     useEffect(() => { setMounted(true) }, [])
 
-    // Sync default season
     useEffect(() => {
-        if (currentSeason?.id && !selectedSeasonId) {
-            setSelectedSeasonId(currentSeason.id)
+        let cancelled = false
+        setMembers([])
+        setSelectedId('')
+        setStep('select')
+        setPassword('')
+        setNewPassword('')
+        setConfirmPassword('')
+        setError('')
+        setAuthPending(false)
+        setLoading(true)
+        if (!selectedSeasonId) {
+            setLoading(false)
+            return
         }
-    }, [currentSeason, selectedSeasonId])
-
-    const [passwordColumnsExist, setPasswordColumnsExist] = useState(true)
-
-    useEffect(() => {
         async function loadMembers() {
             try {
-                // Combine into a single query to reduce latency
+                // Only accounts of the active season with an active membership in that season.
                 const { data, error } = await supabase
                     .from('members')
-                    .select('id, full_name, role, department, position, email, has_set_password, password_hash')
+                    .select('id, full_name, role, department, position, email, has_set_password, password_hash, current_season_id, is_active, season_memberships!inner(season_id, is_active)')
+                    .eq('current_season_id', selectedSeasonId)
+                    .eq('is_active', true)
+                    .eq('season_memberships.season_id', selectedSeasonId)
+                    .eq('season_memberships.is_active', true)
                     .order('department')
                     .order('role')
                     .order('full_name')
-
-                if (error) {
-                    console.warn('Could not load all columns, falling back to basic data:', error.message)
-                    // Fallback to basic data if password columns are missing
-                    const { data: basicData, error: basicError } = await supabase
-                        .from('members')
-                        .select('id, full_name, role, department, position, email')
-                        .order('department')
-                        .order('role')
-                        .order('full_name')
-
-                    if (basicError) throw basicError
-                    setMembers(basicData?.map(m => ({ ...m, has_set_password: false, password_hash: null })) || [])
-                    setPasswordColumnsExist(false)
-                } else {
-                    setMembers(data || [])
-                    setPasswordColumnsExist(true)
+                if (error) throw error
+                const scoped = (data || []).filter((m: any) => m.current_season_id === selectedSeasonId && m.is_active === true &&
+                    Array.isArray(m.season_memberships) &&
+                    m.season_memberships.some((sm: any) => sm.season_id === selectedSeasonId && sm.is_active === true))
+                if (!cancelled) setMembers(scoped)
+            } catch {
+                if (!cancelled) {
+                    setMembers([])
+                    setError('Gagal memuat akun periode ini. Silakan coba lagi atau hubungi administrator.')
                 }
-                setLoading(false)
-            } catch (err) {
-                console.error('Unexpected error in loadMembers:', err)
-                setMembers([])
-                setLoading(false)
+            } finally {
+                if (!cancelled) setLoading(false)
             }
         }
         loadMembers()
-    }, [])
+        return () => { cancelled = true }
+    }, [selectedSeasonId])
 
     async function handleSelectAccount() {
-        if (!selectedId) return
+        if (authPending.current || !selectedId) return
         setError('')
         setPassword('')
         setNewPassword('')
@@ -102,14 +112,13 @@ export default function LoginPage() {
         const member = members.find(m => m.id === selectedId)
         if (!member) return
 
-        // If password columns don't exist or member has no hash, determine next step
-        if (!passwordColumnsExist || !member.password_hash) {
-            if (!passwordColumnsExist) {
-                setLoggingIn(true)
-                await login(selectedId, selectedSeasonId)
-            } else {
-                setStep('setup')
+        if (member.current_season_id !== selectedSeasonId || member.is_active !== true) return
+        if (!member.password_hash) {
+            if (member.has_set_password) {
+                setError('Data password akun tidak tersedia. Hubungi administrator.')
+                return
             }
+            setStep('setup')
             return
         }
 
@@ -117,37 +126,45 @@ export default function LoginPage() {
     }
 
     async function handlePasswordLogin() {
-        if (!selectedId || !password) return
+        if (authPending.current || !selectedId || !password) return
         setError('')
-        setLoggingIn(true)
+        setAuthPending(true)
 
         const member = members.find(m => m.id === selectedId)
         
         // If password hash is missing, they need to setup
         if (!member?.password_hash) {
             setError('Akun belum memiliki password. Silakan buat password terlebih dahulu.')
-            setLoggingIn(false)
+            setAuthPending(false)
             setStep('setup')
             return
         }
 
         try {
             const valid = await verifyPassword(password, member.password_hash)
+            if (!authActive.current) return
             if (!valid) {
                 setError('Password salah. Coba lagi.')
-                setLoggingIn(false)
+                setAuthPending(false)
                 return
             }
         } catch (err: any) {
             setError(err.message || 'Gagal memverifikasi password.')
-            setLoggingIn(false)
+            setAuthPending(false)
             return
         }
 
-        await login(selectedId, selectedSeasonId)
+        try {
+            await login(selectedId, selectedSeasonId)
+        } catch (err: any) {
+            setError(err.message || 'Gagal masuk ke akun periode ini.')
+        } finally {
+            setAuthPending(false)
+        }
     }
 
     async function handleSetupPassword() {
+        if (authPending.current) return
         if (!newPassword || !confirmPassword) {
             setError('Harap isi kedua field password.')
             return
@@ -161,39 +178,45 @@ export default function LoginPage() {
             return
         }
 
-        setLoggingIn(true)
+        setAuthPending(true)
         setError('')
 
-        let hashed = ''
-        try {
-            hashed = await hashPassword(newPassword)
-        } catch (err: any) {
-            setError(err.message || 'Gagal memproses password.')
-            setLoggingIn(false)
+        const member = members.find(m => m.id === selectedId)
+        if (!selectedSeasonId || !member || member.current_season_id !== selectedSeasonId || member.is_active !== true || member.has_set_password || member.password_hash) {
+            setError('Gagal menyimpan password: akun tidak tersedia untuk periode ini.')
+            setAuthPending(false)
             return
         }
-
-        const { error: updateError } = await supabase
-            .from('members')
-            .update({ 
-                password_hash: hashed,
-                has_set_password: true 
-            })
-            .eq('id', selectedId)
-
-        if (updateError) {
-            // Still allow login even if save failed (columns may not exist)
-        } else {
-            // Update local state
-            setMembers(prev => prev.map(m =>
-                m.id === selectedId
-                    ? { ...m, password_hash: hashed, has_set_password: true }
-                    : m
-            ))
+        try {
+            // Re-check that the season is still the active one before writing the password.
+            const { active } = await fetchSeasons()
+            if (!authActive.current) return
+            if (!active || active.id !== selectedSeasonId) {
+                throw new Error('Periode aktif telah berubah. Muat ulang halaman lalu coba lagi.')
+            }
+            const hashed = await hashPassword(newPassword)
+            if (!authActive.current) return
+            const { data: updated, error: updateError } = await supabase
+                .from('members')
+                .update({ password_hash: hashed, has_set_password: true })
+                .eq('id', selectedId)
+                .eq('current_season_id', selectedSeasonId)
+                .eq('is_active', true)
+                .eq('has_set_password', false)
+                .select('id')
+                .single()
+            if (!authActive.current) return
+            if (updateError || !updated || updated.id !== selectedId) {
+                throw new Error('Gagal menyimpan password. Silakan coba lagi atau hubungi administrator.')
+            }
+            setMembers(prev => prev.map(m => m.id === selectedId
+                ? { ...m, password_hash: hashed, has_set_password: true } : m))
+            await login(selectedId, selectedSeasonId)
+        } catch (err: any) {
+            setError(err.message || 'Gagal menyimpan password.')
+        } finally {
+            setAuthPending(false)
         }
-
-        // Auto-login after setup
-        await login(selectedId)
     }
 
     // Group members by department
@@ -286,62 +309,49 @@ export default function LoginPage() {
                                 </div>
                             </div>
 
+                            {/* Active season (read-only; changed only in Kelola Season) */}
+                            {currentSeason && !seasonError && (
+                                <div data-testid="active-season-label" style={{
+                                    display: 'flex', alignItems: 'center', gap: '0.5rem',
+                                    marginBottom: '1.25rem', padding: '0.625rem 0.875rem',
+                                    borderRadius: 12, border: '2px solid rgba(154, 52, 18, 0.2)',
+                                    background: '#fffaf5', color: '#431407',
+                                    fontSize: '0.875rem', fontWeight: 600,
+                                }}>
+                                    <Building2 size={15} color="#9a3412" />
+                                    <span>{currentSeason.cabinet_name} · {currentSeason.name}</span>
+                                    <span style={{ marginLeft: 'auto', fontSize: '0.625rem', background: '#dcfce7', color: '#16a34a', padding: '0.1rem 0.45rem', borderRadius: 9999, fontWeight: 700 }}>
+                                        Kabinet Aktif
+                                    </span>
+                                </div>
+                            )}
+                            {seasonError && <p role="alert" style={{ color: '#dc2626', marginBottom: '1rem' }}>{seasonError}</p>}
+                            {sessionNotice && !error && !seasonError && <p role="status" style={{ color: '#9a3412', marginBottom: '1rem', fontSize: '0.8125rem' }}>{sessionNotice}</p>}
+
+                            {error && <p role="alert" style={{ color: '#dc2626', marginBottom: '1rem' }}>{error}</p>}
                             {loading ? (
                                 <div style={{ textAlign: 'center', padding: '3rem 0', color: '#94a3b8' }}>
                                     <Users size={32} style={{ margin: '0 auto 0.5rem', opacity: 0.5 }} />
                                     <p style={{ fontSize: '0.875rem' }}>Memuat data anggota...</p>
                                 </div>
-                            ) : members.length === 0 ? (
+                            ) : members.length === 0 ? (seasonError ? null : (
                                 <div style={{ textAlign: 'center', padding: '3rem 0', color: '#94a3b8' }}>
                                     <Users size={32} style={{ margin: '0 auto 0.5rem', opacity: 0.5 }} />
                                     <p style={{ fontSize: '0.875rem', fontWeight: 500 }}>Belum ada data anggota</p>
                                     <p style={{ fontSize: '0.75rem', marginTop: '0.25rem' }}>
-                                        Jalankan SQL schema di Supabase terlebih dahulu.
+                                        Belum ada akun aktif pada periode ini. Hubungi BOE atau HR.
                                     </p>
                                 </div>
-                            ) : (
+                            )) : (
                                 <>
-                                    {/* Season / Kabinet Selector */}
-                                    {availableSeasons.length > 0 && (
-                                        <div style={{ marginBottom: '1.25rem' }}>
-                                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.4rem' }}>
-                                                <label style={{ fontSize: '0.8125rem', fontWeight: 700, color: '#9a3412', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                                                    <Building2 size={15} /> Periode / Kabinet
-                                                </label>
-                                                {availableSeasons.find((s: any) => s.id === selectedSeasonId)?.is_active && (
-                                                    <span style={{ fontSize: '0.625rem', background: '#dcfce7', color: '#16a34a', padding: '0.1rem 0.45rem', borderRadius: 9999, fontWeight: 700 }}>
-                                                        Kabinet Aktif
-                                                    </span>
-                                                )}
-                                            </div>
-                                            <select
-                                                value={selectedSeasonId}
-                                                onChange={(e: any) => setSelectedSeasonId(e.target.value)}
-                                                style={{
-                                                    ...inputStyle,
-                                                    cursor: 'pointer',
-                                                    borderColor: 'rgba(154, 52, 18, 0.3)',
-                                                    background: '#fffaf5',
-                                                    fontWeight: 600,
-                                                    color: '#431407'
-                                                }}
-                                            >
-                                                {availableSeasons.map((s: any) => (
-                                                    <option key={s.id} value={s.id}>
-                                                        {s.cabinet_name} — {s.name} ({s.status === 'archived' ? 'Arsip' : 'Aktif'})
-                                                    </option>
-                                                ))}
-                                            </select>
-                                        </div>
-                                    )}
-
                                     <div style={{ marginBottom: '1rem' }}>
                                         <label style={{ display: 'block', fontSize: '0.8125rem', fontWeight: 600, color: '#374151', marginBottom: '0.5rem' }}>
                                             Pilih Akun
                                         </label>
                                         <select
+                                            disabled={loggingIn}
                                             value={selectedId}
-                                            onChange={e => setSelectedId(e.target.value)}
+                                            onChange={e => { if (!authPending.current) setSelectedId(e.target.value) }}
                                             style={{
                                                 ...inputStyle,
                                                 cursor: 'pointer',
@@ -419,7 +429,7 @@ export default function LoginPage() {
 
                                     <button
                                         onClick={handleSelectAccount}
-                                        disabled={!selectedId}
+                                        disabled={!selectedId || loggingIn}
                                         style={{
                                             width: '100%', padding: '0.875rem',
                                             borderRadius: 12, border: 'none',
@@ -472,7 +482,7 @@ export default function LoginPage() {
                                     <div style={{ fontWeight: 600, fontSize: '0.8125rem', color: '#0f172a' }}>{selectedMember.full_name}</div>
                                     <div style={{ fontSize: '0.6875rem', color: '#94a3b8' }}>{selectedMember.role} · {selectedMember.department}</div>
                                 </div>
-                                <button onClick={() => { setStep('select'); setError('') }} style={{
+                                <button disabled={loggingIn} onClick={() => { if (authPending.current) return; setStep('select'); setError('') }} style={{
                                     padding: '0.25rem 0.5rem', borderRadius: 6,
                                     border: '1px solid #e2e8f0', background: 'white',
                                     fontSize: '0.6875rem', cursor: 'pointer', color: '#64748b',
@@ -585,7 +595,7 @@ export default function LoginPage() {
                                     <div style={{ fontWeight: 600, fontSize: '0.8125rem', color: '#0f172a' }}>{selectedMember.full_name}</div>
                                     <div style={{ fontSize: '0.6875rem', color: '#94a3b8' }}>{selectedMember.role} · {selectedMember.department}</div>
                                 </div>
-                                <button onClick={() => { setStep('select'); setError('') }} style={{
+                                <button disabled={loggingIn} onClick={() => { if (authPending.current) return; setStep('select'); setError('') }} style={{
                                     marginLeft: 'auto',
                                     padding: '0.25rem 0.5rem', borderRadius: 6,
                                     border: '1px solid #e2e8f0', background: 'white',

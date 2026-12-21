@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
-import { useCurrentUser } from '@/lib/auth'
+import { useCurrentUser, logoutUser } from '@/lib/auth'
 import { Season } from '@/lib/types'
 import { 
     CalendarClock, 
@@ -32,7 +32,8 @@ const statusColors: Record<string, { bg: string; text: string; icon: React.React
 }
 
 export default function SeasonsManagementPage() {
-    const { currentUser, currentSeason, availableSeasons, switchSeason } = useCurrentUser()
+    const { currentUser, currentSeason, availableSeasons } = useCurrentUser()
+    const [activating, setActivating] = useState<string | null>(null)
     const [seasons, setSeasons] = useState<Season[]>([])
     const [loading, setLoading] = useState(true)
     const [showCreateModal, setShowCreateModal] = useState(false)
@@ -130,20 +131,40 @@ export default function SeasonsManagementPage() {
         setCreating(false)
     }
 
-    async function handleSetActive(seasonId: string, cName: string) {
-        if (!confirm(`Apakah Anda yakin ingin menetapkan "${cName}" sebagai KABINET AKTIF utama organisasi?`)) return
+    async function handleSetActive(seasonId: string, cName: string, status: string) {
+        setErrorMsg('')
+        setSuccessMsg('')
+        if (status === 'archived') {
+            setErrorMsg(`Kabinet "${cName}" sudah diarsipkan (read-only) dan tidak dapat diaktifkan.`)
+            return
+        }
+        if (!confirm(
+            `Tetapkan "${cName}" sebagai KABINET AKTIF?\n\n` +
+            `• Periode aktif lain akan otomatis dinonaktifkan.\n` +
+            `• Halaman login hanya akan menampilkan akun anggota "${cName}".\n` +
+            `• Semua pengguna (termasuk Anda) akan keluar dan harus masuk dengan akun periode "${cName}".`
+        )) return
 
+        setActivating(seasonId)
         try {
-            // 1. Set all to false
-            await supabase.from('seasons').update({ is_active: false }).neq('id', '00000000-0000-0000-0000-000000000000')
-            // 2. Set chosen to true
-            await supabase.from('seasons').update({ is_active: true, status: 'active' }).eq('id', seasonId)
-            
-            await switchSeason(seasonId)
-            await loadSeasons()
-            alert(`Kabinet "${cName}" sekarang aktif sebagai kepengurusan resmi!`)
+            // A single update is enough: the database trigger csc_single_active_season
+            // switches every other season to is_active = false.
+            const { data, error } = await supabase
+                .from('seasons')
+                .update({ is_active: true, status: 'active' })
+                .eq('id', seasonId)
+                .select('id, is_active')
+                .single()
+            if (error) throw error
+            if (!data || data.is_active !== true) throw new Error('Perubahan tidak tersimpan (tidak ada baris yang diperbarui).')
+
+            // The current session belongs to the previous active season: end it and reload login.
+            logoutUser()
+            window.location.assign('/login')
         } catch (e: any) {
-            alert('Gagal mengubah kabinet aktif: ' + e.message)
+            setErrorMsg('Gagal mengubah kabinet aktif: ' + (e?.message || 'kesalahan tidak diketahui'))
+            setActivating(null)
+            await loadSeasons()
         }
     }
 
@@ -190,10 +211,11 @@ export default function SeasonsManagementPage() {
                 updateData.is_active = false
             }
             
-            await supabase
+            const { error } = await supabase
                 .from('seasons')
                 .update(updateData)
                 .eq('id', seasonId)
+            if (error) throw error
 
             alert(`Kabinet "${cName}" berhasil diubah ke status: ${nextStatus}`)
             await loadSeasons()
@@ -248,6 +270,15 @@ export default function SeasonsManagementPage() {
             </div>
 
             {/* Notification */}
+            {errorMsg && !showCreateModal && (
+                <div role="alert" style={{
+                    padding: '0.875rem 1rem', background: '#fef2f2', border: '1px solid #fecaca',
+                    borderRadius: '0.75rem', color: '#b91c1c', marginBottom: '1.5rem',
+                    fontSize: '0.875rem', fontWeight: 600
+                }}>
+                    {errorMsg}
+                </div>
+            )}
             {successMsg && (
                 <div style={{
                     padding: '0.875rem 1rem', background: '#dcfce7', border: '1px solid #86efac',
@@ -356,22 +387,20 @@ export default function SeasonsManagementPage() {
 
                                 <div style={{ borderTop: '1px solid #f1f5f9', paddingTop: '1rem', marginTop: '0.5rem' }}>
                                     <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                                        <button
-                                            onClick={() => switchSeason(s.id)}
-                                            style={{
+                                        {isSelected && (
+                                            <span style={{
                                                 flex: 1, padding: '0.5rem 0.75rem', borderRadius: '0.5rem',
-                                                background: isSelected ? '#991b1b' : '#f8fafc',
-                                                color: isSelected ? '#fff' : '#334155',
-                                                border: isSelected ? 'none' : '1px solid #cbd5e1',
-                                                fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer'
-                                            }}
-                                        >
-                                            {isSelected ? '✓ Sedang Dilihat' : 'Masuk ke Periode Ini'}
-                                        </button>
+                                                background: '#991b1b', color: '#fff', textAlign: 'center',
+                                                fontSize: '0.75rem', fontWeight: 700
+                                            }}>
+                                                ✓ Periode Aktif
+                                            </span>
+                                        )}
 
                                         {isBOEOrAdmin && !s.is_active && (
                                             <button
-                                                onClick={() => handleSetActive(s.id, s.cabinet_name)}
+                                                onClick={() => handleSetActive(s.id, s.cabinet_name, s.status)}
+                                                disabled={activating !== null}
                                                 title="Jadikan kabinet aktif utama"
                                                 style={{
                                                     padding: '0.5rem 0.75rem', borderRadius: '0.5rem',
@@ -380,7 +409,7 @@ export default function SeasonsManagementPage() {
                                                     fontWeight: 600, cursor: 'pointer'
                                                 }}
                                             >
-                                                Jadikan Aktif
+                                                {activating === s.id ? 'Mengaktifkan...' : 'Jadikan Aktif'}
                                             </button>
                                         )}
 

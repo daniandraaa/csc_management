@@ -4,7 +4,6 @@ import Link from 'next/link'
 import React, { useState, useEffect, useCallback } from 'react'
 import { usePathname } from 'next/navigation'
 import { useCurrentUser } from '@/lib/auth'
-import { Season } from '@/lib/types'
 import { getVisibleSections, canManageModule } from '@/lib/rbac'
 import { getInitials } from '@/lib/utils'
 import { hashPassword, verifyPassword } from '@/lib/password'
@@ -124,7 +123,7 @@ const roleColors: Record<string, { bg: string; text: string }> = {
 
 export default function Sidebar() {
     const pathname = usePathname()
-    const { currentUser, currentSeason, availableSeasons, switchSeason, logout } = useCurrentUser()
+    const { currentUser, currentSeason, logout } = useCurrentUser()
     const [showPasswordModal, setShowPasswordModal] = useState(false)
     const [oldPassword, setOldPassword] = useState('')
     const [newPw, setNewPw] = useState('')
@@ -285,7 +284,7 @@ export default function Sidebar() {
                 </button>
             </div>
 
-            {/* Season Selector Bar in Sidebar */}
+            {/* Active season (read-only; changed only in Kelola Season) */}
             <div style={{
                 margin: '0.5rem 0.75rem 0.75rem',
                 padding: '0.625rem 0.75rem',
@@ -303,28 +302,18 @@ export default function Sidebar() {
                         </span>
                     )}
                 </div>
-                <select
-                    value={currentSeason?.id || ''}
-                    onChange={(e: React.ChangeEvent<HTMLSelectElement>) => switchSeason(e.target.value)}
-                    style={{
-                        width: '100%',
-                        fontSize: '0.8125rem',
-                        fontWeight: 600,
-                        padding: '0.35rem 0.5rem',
-                        borderRadius: '0.5rem',
-                        border: '1px solid rgba(154, 52, 18, 0.25)',
-                        background: '#ffffff',
-                        color: '#431407',
-                        cursor: 'pointer',
-                        outline: 'none',
-                    }}
-                >
-                    {availableSeasons.map((s: Season) => (
-                        <option key={s.id} value={s.id}>
-                            {s.cabinet_name} ({s.name})
-                        </option>
-                    ))}
-                </select>
+                <div style={{
+                    width: '100%',
+                    fontSize: '0.8125rem',
+                    fontWeight: 600,
+                    padding: '0.35rem 0.5rem',
+                    borderRadius: '0.5rem',
+                    border: '1px solid rgba(154, 52, 18, 0.25)',
+                    background: '#ffffff',
+                    color: '#431407',
+                }}>
+                    {currentSeason ? `${currentSeason.cabinet_name} (${currentSeason.name})` : '-'}
+                </div>
                 <div style={{ fontSize: '0.6875rem', color: '#78716c', marginTop: '0.25rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {currentSeason?.motto || 'Pusat Ekosistem Bisnis Mahasiswa'}
                 </div>
