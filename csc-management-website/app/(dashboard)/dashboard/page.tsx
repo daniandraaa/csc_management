@@ -290,7 +290,7 @@ export default function DashboardPage() {
                         {financeYearFallback && <p style={{ fontSize: '0.75rem', color: 'var(--color-text-tertiary)', marginBottom: '0.75rem' }}>Tahun periode belum diatur; memakai tahun berjalan.</p>}
                         <div style={{ height: 220, width: '100%' }}>
                             <ResponsiveContainer width="100%" height="100%">
-                                <BarChart data={financeHistory}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" /><XAxis dataKey="name" tick={{ fontSize: 10 }} stroke="#94a3b8" /><YAxis tick={{ fontSize: 10 }} stroke="#94a3b8" tickFormatter={(v) => `${(v / 1000000).toFixed(0)}jt`} /><Tooltip formatter={(value) => formatCurrency(Number(value || 0))} /><Bar dataKey="income" fill="#22c55e" radius={[4, 4, 0, 0]} name="Pemasukan" /><Bar dataKey="expense" fill="#ef4444" radius={[4, 4, 0, 0]} name="Pengeluaran" /></BarChart>
+                                <BarChart data={financeHistory}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" /><XAxis dataKey="name" tick={{ fontSize: 10 }} stroke="#94a3b8" interval="preserveStartEnd" /><YAxis tick={{ fontSize: 10 }} stroke="#94a3b8" domain={[0, (max: number) => Math.max(max, 1000000)]} tickFormatter={(v) => `${(v / 1000000).toLocaleString('id-ID', { maximumFractionDigits: 2 })}jt`} /><Tooltip formatter={(value) => formatCurrency(Number(value || 0))} /><Bar dataKey="income" fill="#22c55e" radius={[4, 4, 0, 0]} name="Pemasukan" /><Bar dataKey="expense" fill="#ef4444" radius={[4, 4, 0, 0]} name="Pengeluaran" /></BarChart>
                             </ResponsiveContainer>
                         </div>
                     </div>
