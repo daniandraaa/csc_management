@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
+import { useCurrentUser } from '@/lib/auth'
 import { getStatusColor, getStatusLabel, formatDateShort } from '@/lib/utils'
 import { Newspaper, Plus, X, Upload, FileText, Download } from 'lucide-react'
 import CsvImportModal from '@/components/CsvImportModal'
@@ -24,6 +25,8 @@ const PDF_COLUMNS = [
 ]
 
 export default function MailPage() {
+    const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const [mails, setMails] = useState<any[]>([])
     const [members, setMembers] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
@@ -36,8 +39,8 @@ export default function MailPage() {
 
     async function loadData() {
         setLoading(true)
-        const { data } = await supabase.from('incoming_mails').select('*, handler:members!incoming_mails_handled_by_fkey(full_name)').order('received_date', { ascending: false })
-        const { data: m } = await supabase.from('members').select('id,full_name')
+        const { data } = await supabase.from('incoming_mails').select('*, handler:members!incoming_mails_handled_by_fkey(full_name)').eq('season_id', seasonId).order('received_date', { ascending: false })
+        const { data: m } = await supabase.from('members').select('id,full_name').eq('current_season_id', seasonId)
         setMails(data || []); setMembers(m || []); setLoading(false)
     }
 

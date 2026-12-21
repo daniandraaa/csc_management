@@ -36,20 +36,21 @@ export default function LogbookPage() {
     const [form, setForm] = useState({ member_id: '', date: '', title: '', description: '', category: '', hours_spent: '' })
     const [editId, setEditId] = useState<string | null>(null)
     const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const canManage = canManageModule(currentUser, 'hr')
 
     useEffect(() => { if (currentUser) loadData() }, [currentUser])
 
     async function loadData() {
         setLoading(true)
-        let query = supabase.from('logbook_entries').select('*, member:members(id,full_name)').order('date', { ascending: false })
+        let query = supabase.from('logbook_entries').select('*, member:members(id,full_name)').eq('season_id', seasonId).order('date', { ascending: false })
         
         if (!canManage && currentUser) {
             query = query.eq('member_id', currentUser.id)
         }
         
         const { data } = await query
-        const { data: m } = await supabase.from('members').select('id,full_name').order('full_name')
+        const { data: m } = await supabase.from('members').select('id,full_name').eq('current_season_id', seasonId).order('full_name')
         setEntries(data || []); setMembers(m || []); setLoading(false)
     }
 

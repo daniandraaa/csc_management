@@ -4,9 +4,12 @@ import { useState, useEffect } from 'react'
 import { BarChart3, Trophy, Download, Calendar, TrendingUp, FileText, Medal, ArrowUpRight, ArrowDownRight, Star } from 'lucide-react'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts'
 import { supabase } from '@/lib/supabase'
+import { useCurrentUser } from '@/lib/auth'
 import '../admin-responsive.css'
 
 export default function LaporanAdministrasiPage() {
+    const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const [activeTab, setActiveTab] = useState('rekapitulasi')
     const [loading, setLoading] = useState(true)
     const [statsData, setStatsData] = useState<any[]>([])
@@ -17,8 +20,8 @@ export default function LaporanAdministrasiPage() {
 
     async function loadData() {
         setLoading(true)
-        const { data: reviews } = await supabase.from('admin_reviews').select('id, admin_status, created_at, doc_type, doc_score, program_id, submitter:members!admin_reviews_submitted_by_fkey(department)')
-        const { data: programs } = await supabase.from('programs').select('id, name, department:departments(name), program_type')
+        const { data: reviews } = await supabase.from('admin_reviews').select('id, admin_status, created_at, doc_type, doc_score, program_id, submitter:members!admin_reviews_submitted_by_fkey(department)').eq('season_id', seasonId)
+        const { data: programs } = await supabase.from('programs').select('id, name, department:departments(name), program_type').eq('season_id', seasonId)
 
         // Monthly stats
         const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Ags', 'Sep', 'Okt', 'Nov', 'Des']

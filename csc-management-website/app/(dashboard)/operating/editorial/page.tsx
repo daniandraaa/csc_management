@@ -13,6 +13,7 @@ const STATUSES = ["Ready to Post", "Filming", "Scripting", "Editing"]
 
 export default function EditorialPage() {
     const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const [plans, setPlans] = useState<any[]>([])
     const [members, setMembers] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
@@ -44,14 +45,14 @@ export default function EditorialPage() {
     async function loadData() {
         setLoading(true)
         const { data } = await supabase.from('editorial_plans')
-            .select('*, pic:members(full_name)')
+            .select('*, pic:members(full_name)').eq('season_id', seasonId)
             .order('publish_date', { ascending: false })
         setPlans(data || [])
         setLoading(false)
     }
 
     async function loadMembers() {
-        const { data } = await supabase.from('members').select('id, full_name').order('full_name')
+        const { data } = await supabase.from('members').select('id, full_name').eq('current_season_id', seasonId).order('full_name')
         setMembers(data || [])
     }
 

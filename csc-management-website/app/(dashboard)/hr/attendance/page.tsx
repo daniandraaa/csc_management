@@ -11,6 +11,7 @@ import { QRCodeCanvas } from 'qrcode.react'
 
 export default function AttendancePage() {
     const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const [sessions, setSessions] = useState<any[]>([])
     const [members, setMembers] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
@@ -61,14 +62,14 @@ export default function AttendancePage() {
     async function loadData() {
         setLoading(true)
         const { data } = await supabase.from('attendance_sessions')
-            .select('*, creator:members!attendance_sessions_created_by_fkey(full_name)')
+            .select('*, creator:members!attendance_sessions_created_by_fkey(full_name)').eq('season_id', seasonId)
             .order('event_date', { ascending: false })
 
         let timelineTypes: Record<string, string> = {}
         if (data && data.length > 0) {
             const timelineIds = data.filter((s: any) => s.source_type === 'timeline' && s.source_id).map((s: any) => s.source_id)
             if (timelineIds.length > 0) {
-                const { data: timelines } = await supabase.from('timeline_entries').select('id, type').in('id', timelineIds)
+                const { data: timelines } = await supabase.from('timeline_entries').select('id, type').eq('season_id', seasonId).in('id', timelineIds)
                 timelines?.forEach((t: any) => timelineTypes[t.id] = t.type)
             }
         }
@@ -77,7 +78,7 @@ export default function AttendancePage() {
         if (data) {
             const enriched = await Promise.all(data.map(async (s: any) => {
                 const { data: members } = await supabase.from('attendance_session_members')
-                    .select('status')
+                    .select('status').eq('season_id', seasonId)
                     .eq('session_id', s.id)
                 const total = members?.length || 0
                 const present = members?.filter(m => m.status === 'present').length || 0
@@ -91,7 +92,7 @@ export default function AttendancePage() {
         }
 
         const { data: m } = await supabase.from('members')
-            .select('id,full_name,department,role')
+            .select('id,full_name,department,role').eq('current_season_id', seasonId)
             .neq('role', 'Business Partner')
             .order('full_name')
         setMembers(m || [])
@@ -102,15 +103,15 @@ export default function AttendancePage() {
         setSourceType(type as any)
         if (type === 'timeline') {
             const { data } = await supabase.from('timeline_entries')
-                .select('*').in('type', ['meeting', 'activity', 'event']).order('event_date', { ascending: false }).limit(30)
+                .select('*').eq('season_id', seasonId).in('type', ['meeting', 'activity', 'event']).order('event_date', { ascending: false }).limit(30)
             setSourceItems(data || [])
         } else if (type === 'program') {
             const { data } = await supabase.from('programs')
-                .select('*, department:departments(name)').order('start_date', { ascending: false }).limit(30)
+                .select('*, department:departments(name)').eq('season_id', seasonId).order('start_date', { ascending: false }).limit(30)
             setSourceItems(data || [])
         } else if (type === 'invitation') {
             const { data } = await supabase.from('guest_invitations')
-                .select('*').order('event_date', { ascending: false }).limit(30)
+                .select('*').eq('season_id', seasonId).order('event_date', { ascending: false }).limit(30)
             setSourceItems(data || [])
         }
     }
@@ -222,7 +223,7 @@ export default function AttendancePage() {
 
     async function loadSessionDetail(sessionId: string) {
         const { data } = await supabase.from('attendance_session_members')
-            .select('*, member:members(id,full_name,department,role)')
+            .select('*, member:members(id,full_name,department,role)').eq('season_id', seasonId)
             .eq('session_id', sessionId)
             .order('member(full_name)')
         setSessionMembers(data || [])
@@ -263,7 +264,7 @@ export default function AttendancePage() {
         setSummaryLoading(true)
         setShowMemberSummary(true)
         
-        let sessionQuery = supabase.from('attendance_sessions').select('id')
+        let sessionQuery = supabase.from('attendance_sessions').select('id').eq('season_id', seasonId)
         if (type === 'month') {
             const startDate = new Date(year, month, 1).toISOString();
             const endDate = new Date(year, month + 1, 0, 23, 59, 59).toISOString();
@@ -283,12 +284,12 @@ export default function AttendancePage() {
             attendanceData = []; // no sessions in period
         } else if (type !== 'all') {
             const { data } = await supabase.from('attendance_session_members')
-                .select('member_id, status')
+                .select('member_id, status').eq('season_id', seasonId)
                 .in('session_id', validSessionIds);
             attendanceData = data || [];
         } else {
             const { data } = await supabase.from('attendance_session_members')
-                .select('member_id, status');
+                .select('member_id, status').eq('season_id', seasonId);
             attendanceData = data || [];
         }
 

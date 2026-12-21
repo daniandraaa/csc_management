@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useContext } from 'react'
 import { supabase, getSeasonTransactions } from '@/lib/supabase'
-import { AuthContext } from '@/lib/auth'
+import { AuthContext, useCurrentUser } from '@/lib/auth'
 import { formatCurrency, formatDateShort, calculateKasFine } from '@/lib/utils'
 import { DollarSign, Plus, X, Search, Filter, Download, FileText, AlertTriangle, Upload } from 'lucide-react'
 import { exportToPdf, exportToCsv } from '@/lib/export'
@@ -27,6 +27,8 @@ const MONTHS = [
 const YEARS = ['all', '2024', '2025', '2026']
 
 export default function KasManagementPage() {
+    const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const [items, setItems] = useState<any[]>([])
     const [members, setMembers] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
@@ -57,11 +59,7 @@ export default function KasManagementPage() {
         setLoading(true)
         
         // Load kas records filtered by season
-        let query = supabase.from('member_kas').select('*, member:members(full_name, nim)')
-        
-        if (currentSeason?.id) {
-            query = query.eq('season_id', currentSeason.id)
-        }
+        let query = supabase.from('member_kas').select('*, member:members(full_name, nim)').eq('season_id', seasonId)
         
         if (filterYear !== 'all' && filterMonth !== 'all') {
             const startDate = `${filterYear}-${filterMonth}-01`
@@ -75,11 +73,7 @@ export default function KasManagementPage() {
         if (error) console.error("Error loading kas:", error)
         
         // Load members with season filter
-        let memberQuery = supabase.from('members').select('id, full_name, nim, kas_monthly_amount')
-        
-        if (currentSeason?.id) {
-            memberQuery = memberQuery.eq('season_id', currentSeason.id)
-        }
+        const memberQuery = supabase.from('members').select('id, full_name, nim, kas_monthly_amount').eq('current_season_id', seasonId)
         
         const { data: m } = await memberQuery.order('full_name')
         

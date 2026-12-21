@@ -9,6 +9,7 @@ import '../admin-responsive.css'
 
 export default function PenilaianPage() {
     const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const [programs, setPrograms] = useState<any[]>([])
     const [adminDocs, setAdminDocs] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
@@ -23,8 +24,8 @@ export default function PenilaianPage() {
 
     async function loadData() {
         setLoading(true)
-        const { data: progs } = await supabase.from('programs').select('id, name, department:departments(name), start_date, end_date, program_type').order('name')
-        const { data: docs } = await supabase.from('admin_reviews').select('id, title, admin_status, admin_notes, revision_count, doc_type, doc_source, program_id, deadline, created_at, doc_score, score_notes, scored_at, submitter:members!admin_reviews_submitted_by_fkey(full_name), scorer:members!admin_reviews_scored_by_fkey(full_name)').order('created_at', { ascending: false })
+        const { data: progs } = await supabase.from('programs').select('id, name, department:departments(name), start_date, end_date, program_type').eq('season_id', seasonId).order('name')
+        const { data: docs } = await supabase.from('admin_reviews').select('id, title, admin_status, admin_notes, revision_count, doc_type, doc_source, program_id, deadline, created_at, doc_score, score_notes, scored_at, submitter:members!admin_reviews_submitted_by_fkey(full_name), scorer:members!admin_reviews_scored_by_fkey(full_name)').eq('season_id', seasonId).order('created_at', { ascending: false })
         setPrograms(progs || [])
         setAdminDocs(docs || [])
         setLoading(false)

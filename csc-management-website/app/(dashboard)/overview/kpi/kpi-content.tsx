@@ -7,6 +7,7 @@ import { BarChart3, Target } from 'lucide-react'
 
 export default function OverviewKPIPage() {
     const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const [kpis, setKpis] = useState<any[]>([])
     const [programs, setPrograms] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
@@ -23,7 +24,7 @@ export default function OverviewKPIPage() {
         // 1. Get all programs assigned to the current user via HR attendance
         const { data: asm } = await supabase
             .from('attendance_session_members')
-            .select('session:attendance_sessions!inner(source_type, source_id)')
+            .select('session:attendance_sessions!inner(source_type, source_id)').eq('season_id', seasonId)
             .eq('member_id', currentUser?.id)
             .eq('session.source_type', 'program')
 
@@ -42,12 +43,12 @@ export default function OverviewKPIPage() {
         // 2. Fetch Programs and their KPIs
         const { data: p } = await supabase
             .from('programs')
-            .select('id, name')
+            .select('id, name').eq('season_id', seasonId)
             .in('id', allowedProgramIds)
 
         const { data: k } = await supabase
             .from('program_kpis')
-            .select('*')
+            .select('*').eq('season_id', seasonId)
             .in('program_id', allowedProgramIds)
 
         setPrograms(p || [])

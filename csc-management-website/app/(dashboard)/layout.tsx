@@ -1,4 +1,5 @@
 import Sidebar from '@/components/layout/Sidebar'
+import SeasonGate from '@/components/SeasonGate'
 
 export default function DashboardLayout({
     children,
@@ -9,7 +10,7 @@ export default function DashboardLayout({
         <div className="app-layout">
             <Sidebar />
             <main className="main-content">
-                {children}
+                <SeasonGate>{children}</SeasonGate>
             </main>
         </div>
     )

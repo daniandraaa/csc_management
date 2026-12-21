@@ -8,6 +8,7 @@ import { MessageCircle, Plus, X, Search, Phone, Building2, Trash2, ExternalLink,
 
 export default function DirectoryPage() {
     const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const [entries, setEntries] = useState<any[]>([])
     const [members, setMembers] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
@@ -28,14 +29,14 @@ export default function DirectoryPage() {
         setLoading(true)
         const { data } = await supabase
             .from('operating_directory')
-            .select('*, member:members(full_name, department, whatsapp)')
+            .select('*, member:members(full_name, department, whatsapp)').eq('season_id', seasonId)
             .order('created_at', { ascending: false })
         setEntries(data || [])
         setLoading(false)
     }
 
     async function loadMembers() {
-        const { data } = await supabase.from('members').select('id, full_name, department').order('full_name')
+        const { data } = await supabase.from('members').select('id, full_name, department').eq('current_season_id', seasonId).order('full_name')
         setMembers(data || [])
     }
 

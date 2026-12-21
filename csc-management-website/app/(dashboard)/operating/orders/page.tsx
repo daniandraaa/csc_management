@@ -19,6 +19,7 @@ const PDF_COLUMNS = [
 
 export default function OrderMonitoringPage() {
     const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const [orders, setOrders] = useState<any[]>([])
     const [members, setMembers] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
@@ -46,9 +47,9 @@ export default function OrderMonitoringPage() {
 
     async function loadData() {
         setLoading(true)
-        const { data } = await supabase.from('external_orders').select('*, handler:members!external_orders_handled_by_fkey(full_name), service:service_categories(name,type)').order('created_at', { ascending: false })
-        const { data: m } = await supabase.from('members').select('id,full_name').eq('department', 'Operating').order('full_name')
-        const { data: p } = await supabase.from('members').select('id,full_name,whatsapp').eq('role', 'Business Partner').order('full_name')
+        const { data } = await supabase.from('external_orders').select('*, handler:members!external_orders_handled_by_fkey(full_name), service:service_categories(name,type)').eq('season_id', seasonId).order('created_at', { ascending: false })
+        const { data: m } = await supabase.from('members').select('id,full_name').eq('current_season_id', seasonId).eq('department', 'Operating').order('full_name')
+        const { data: p } = await supabase.from('members').select('id,full_name,whatsapp').eq('current_season_id', seasonId).eq('role', 'Business Partner').order('full_name')
         
         setOrders(data || [])
         setMembers(m || [])

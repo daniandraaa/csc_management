@@ -11,6 +11,7 @@ const CATEGORIES = ['Penyebaran Undangan', 'Penyampaian Informasi', 'Pengerjaan 
 
 export default function PRJobdeskPage() {
     const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const canManage = canManageModule(currentUser, 'content')
     const [tasks, setTasks] = useState<any[]>([])
     const [members, setMembers] = useState<any[]>([])
@@ -23,7 +24,7 @@ export default function PRJobdeskPage() {
 
     async function loadData() {
         setLoading(true)
-        const { data, error } = await supabase.from('pr_jobdesk').select('*, pic:members(full_name)').order('created_at', { ascending: false })
+        const { data, error } = await supabase.from('pr_jobdesk').select('*, pic:members(full_name)').eq('season_id', seasonId).order('created_at', { ascending: false })
         if (error) {
             console.error('PR Jobdesk Error:', error)
             setTasks([])
@@ -31,7 +32,7 @@ export default function PRJobdeskPage() {
             setTasks(data || [])
         }
         
-        const { data: m } = await supabase.from('members').select('id,full_name').order('full_name')
+        const { data: m } = await supabase.from('members').select('id,full_name').eq('current_season_id', seasonId).order('full_name')
         setMembers(m || [])
         setLoading(false)
     }

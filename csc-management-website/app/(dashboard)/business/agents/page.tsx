@@ -29,6 +29,7 @@ const COLORS = ['#10b981', '#3b82f6', '#f59e0b', '#8b5cf6', '#ec4899', '#64748b'
 
 export default function AgentsPage() {
     const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const [applications, setApplications] = useState<any[]>([])
     const [activeMitra, setActiveMitra] = useState<any[]>([])
     const [ordersAnalytics, setOrdersAnalytics] = useState<any[]>([])
@@ -51,13 +52,13 @@ export default function AgentsPage() {
 
     async function loadData() {
         setLoading(true)
-        const { data: apps } = await supabase.from('agent_applications').select('*').order('created_at', { ascending: false })
+        const { data: apps } = await supabase.from('agent_applications').select('*').eq('season_id', seasonId).order('created_at', { ascending: false })
         setApplications(apps || [])
         
-        const { data: mitraData } = await supabase.from('members').select('*').eq('role', 'Business Partner').order('created_at', { ascending: false })
+        const { data: mitraData } = await supabase.from('members').select('*').eq('current_season_id', seasonId).eq('role', 'Business Partner').order('created_at', { ascending: false })
         setActiveMitra(mitraData || [])
 
-        const { data: orderData } = await supabase.from('external_orders').select('*').not('assigned_mitra_id', 'is', null).order('created_at', { ascending: true })
+        const { data: orderData } = await supabase.from('external_orders').select('*').eq('season_id', seasonId).not('assigned_mitra_id', 'is', null).order('created_at', { ascending: true })
         setOrdersAnalytics(orderData || [])
         
         setLoading(false)

@@ -9,6 +9,7 @@ import { canManageModule } from '@/lib/rbac'
 
 export default function OverviewContentRequestPage() {
     const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const canManage = canManageModule(currentUser, 'content')
     const [requests, setRequests] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
@@ -21,7 +22,7 @@ export default function OverviewContentRequestPage() {
     async function loadData() {
         setLoading(true)
         let query = supabase.from('content_requests')
-            .select('*, requester:members!content_requests_requester_id_fkey(full_name, department), handler:members!content_requests_handled_by_fkey(full_name)')
+            .select('*, requester:members!content_requests_requester_id_fkey(full_name, department), handler:members!content_requests_handled_by_fkey(full_name)').eq('season_id', seasonId)
         
         if (!canManage) {
             query = query.eq('requester_id', currentUser?.id)

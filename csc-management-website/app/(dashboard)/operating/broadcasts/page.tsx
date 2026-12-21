@@ -14,6 +14,7 @@ const STATUSES = ["Scheduled", "Sent", "Cancelled"]
 
 export default function BroadcastsPage() {
     const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const [broadcasts, setBroadcasts] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
     const [showModal, setShowModal] = useState(false)
@@ -41,7 +42,7 @@ export default function BroadcastsPage() {
 
     async function loadData() {
         setLoading(true)
-        const { data } = await supabase.from('broadcast_schedules').select('*').order('broadcast_date', { ascending: false }).order('broadcast_time', { ascending: true })
+        const { data } = await supabase.from('broadcast_schedules').select('*').eq('season_id', seasonId).order('broadcast_date', { ascending: false }).order('broadcast_time', { ascending: true })
         setBroadcasts(data || [])
         setLoading(false)
     }

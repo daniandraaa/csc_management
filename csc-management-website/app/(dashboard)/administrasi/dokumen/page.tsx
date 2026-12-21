@@ -9,6 +9,7 @@ import '../admin-responsive.css'
 
 export default function DokumenAdministrasiPage() {
     const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const [docs, setDocs] = useState<any[]>([])
     const [programs, setPrograms] = useState<any[]>([])
     const [members, setMembers] = useState<any[]>([])
@@ -28,9 +29,9 @@ export default function DokumenAdministrasiPage() {
 
     async function loadData() {
         setLoading(true)
-        const { data } = await supabase.from('admin_reviews').select('*, submitter:members!admin_reviews_submitted_by_fkey(full_name,department,role), program:programs(name, start_date, end_date, department:departments(name))').order('created_at', { ascending: false })
-        const { data: p } = await supabase.from('programs').select('id,name,start_date,end_date').order('name')
-        const { data: m } = await supabase.from('members').select('id,full_name').order('full_name')
+        const { data } = await supabase.from('admin_reviews').select('*, submitter:members!admin_reviews_submitted_by_fkey(full_name,department,role), program:programs(name, start_date, end_date, department:departments(name))').eq('season_id', seasonId).order('created_at', { ascending: false })
+        const { data: p } = await supabase.from('programs').select('id,name,start_date,end_date').eq('season_id', seasonId).order('name')
+        const { data: m } = await supabase.from('members').select('id,full_name').eq('current_season_id', seasonId).order('full_name')
         setDocs((data || []) as any[]); setPrograms(p || []); setMembers(m || []); setLoading(false)
     }
 

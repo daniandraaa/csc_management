@@ -10,6 +10,7 @@ import { exportToPdf } from '@/lib/export'
 
 export default function MyAttendancePage() {
     const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const [sessions, setSessions] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
     const [showScanner, setShowScanner] = useState(false)
@@ -23,7 +24,7 @@ export default function MyAttendancePage() {
     async function loadData() {
         setLoading(true)
         const { data } = await supabase.from('attendance_session_members')
-            .select('*, session:attendance_sessions(*)')
+            .select('*, session:attendance_sessions(*)').eq('season_id', seasonId)
             .eq('member_id', currentUser?.id)
         setSessions(data || [])
         setLoading(false)
@@ -76,7 +77,7 @@ export default function MyAttendancePage() {
 
         try {
             // 1. Find session by token or URL
-            let sessionQuery = supabase.from('attendance_sessions').select('id, title')
+            let sessionQuery = supabase.from('attendance_sessions').select('id, title').eq('season_id', seasonId)
             
             if (decodedText.includes('sessionId=')) {
                 try {
@@ -106,7 +107,7 @@ export default function MyAttendancePage() {
             // 2. Check if user is in this session
             const { data: memberRecord, error: mError } = await supabase
                 .from('attendance_session_members')
-                .select('id, status')
+                .select('id, status').eq('season_id', seasonId)
                 .eq('session_id', session.id)
                 .eq('member_id', currentUser?.id)
                 .single()

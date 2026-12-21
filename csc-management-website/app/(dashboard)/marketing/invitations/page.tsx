@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
+import { useCurrentUser } from '@/lib/auth'
 import { getStatusColor, getStatusLabel, formatDateShort, getInitials } from '@/lib/utils'
 import { UserCheck, Plus, X, Users, Upload, FileText, Download } from 'lucide-react'
 import CsvImportModal from '@/components/CsvImportModal'
@@ -25,6 +26,8 @@ const PDF_COLUMNS = [
 ]
 
 export default function InvitationsPage() {
+    const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const [invitations, setInvitations] = useState<any[]>([])
     const [members, setMembers] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
@@ -39,8 +42,8 @@ export default function InvitationsPage() {
 
     async function loadData() {
         setLoading(true)
-        const { data } = await supabase.from('guest_invitations').select('*').order('event_date', { ascending: false })
-        const { data: m } = await supabase.from('members').select('id,full_name')
+        const { data } = await supabase.from('guest_invitations').select('*').eq('season_id', seasonId).order('event_date', { ascending: false })
+        const { data: m } = await supabase.from('members').select('id,full_name').eq('current_season_id', seasonId)
         setInvitations(data || []); setMembers(m || []); setLoading(false)
     }
 
@@ -57,7 +60,7 @@ export default function InvitationsPage() {
     }
 
     async function loadPics(inv: any) {
-        const { data } = await supabase.from('guest_invitation_pics').select('*, member:members(id,full_name)').eq('invitation_id', inv.id)
+        const { data } = await supabase.from('guest_invitation_pics').select('*, member:members(id,full_name)').eq('season_id', seasonId).eq('invitation_id', inv.id)
         setPics(data || []); setShowPics(inv)
     }
 

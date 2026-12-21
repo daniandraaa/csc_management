@@ -48,6 +48,7 @@ const DAY_NAMES = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab']
 
 export default function TimelinePage() {
     const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const router = useRouter()
     const searchParams = useSearchParams()
     const targetDate = searchParams.get('date')
@@ -88,13 +89,13 @@ export default function TimelinePage() {
 
     async function loadData() {
         setLoading(true)
-        const { data } = await supabase.from('timeline_entries').select('*, creator:members!timeline_entries_created_by_fkey(full_name,role)').order('event_date', { ascending: false })
-        const { data: m } = await supabase.from('members').select('id,full_name,role')
-        const { data: p } = await supabase.from('programs').select('*').not('start_date', 'is', null)
-        const { data: i } = await supabase.from('guest_invitations').select('*').not('event_date', 'is', null)
+        const { data } = await supabase.from('timeline_entries').select('*, creator:members!timeline_entries_created_by_fkey(full_name,role)').eq('season_id', seasonId).order('event_date', { ascending: false })
+        const { data: m } = await supabase.from('members').select('id,full_name,role').eq('current_season_id', seasonId)
+        const { data: p } = await supabase.from('programs').select('*').eq('season_id', seasonId).not('start_date', 'is', null)
+        const { data: i } = await supabase.from('guest_invitations').select('*').eq('season_id', seasonId).not('event_date', 'is', null)
         setItems(data || []); setMembers(m || []); setPrograms(p || []); setInvitations(i || [])
         // Fetch admin deadlines
-        const { data: ad } = await supabase.from('admin_reviews').select('id, title, deadline, doc_type, admin_status').not('deadline', 'is', null)
+        const { data: ad } = await supabase.from('admin_reviews').select('id, title, deadline, doc_type, admin_status').eq('season_id', seasonId).not('deadline', 'is', null)
         const adminDeadlines = (ad || []).map((a: any) => ({
             id: `admin-${a.id}`, title: `📄 ${a.doc_type || 'Dokumen'}: ${a.title}`,
             type: 'admin_deadline', event_date: a.deadline, end_date: a.deadline,

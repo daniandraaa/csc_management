@@ -10,6 +10,7 @@ import { useRouter } from 'next/navigation'
 
 export default function OverviewPRRequestPage() {
     const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const router = useRouter()
     const canManage = canManageModule(currentUser, 'content') // PR is handled by Marketing
     const [requests, setRequests] = useState<any[]>([])
@@ -27,7 +28,7 @@ export default function OverviewPRRequestPage() {
         setLoading(true)
         // Using simpler joins to be more robust
         let query = supabase.from('pr_requests')
-            .select('*, requester:members!requester_id(full_name, department), handler:members!handled_by(full_name)')
+            .select('*, requester:members!requester_id(full_name, department), handler:members!handled_by(full_name)').eq('season_id', seasonId)
         
         if (!canManage) {
             query = query.eq('requester_id', currentUser?.id)
@@ -41,7 +42,7 @@ export default function OverviewPRRequestPage() {
             setRequests(data || [])
         }
 
-        const { data: m } = await supabase.from('members').select('id,full_name').eq('department', 'Marketing').order('full_name')
+        const { data: m } = await supabase.from('members').select('id,full_name').eq('current_season_id', seasonId).eq('department', 'Marketing').order('full_name')
         setMembers(m || [])
         setLoading(false)
     }

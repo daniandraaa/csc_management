@@ -12,6 +12,7 @@ import Linkify from '@/components/Linkify'
 
 export default function ReimbursementPage() {
     const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const { currentSeason } = useContext(AuthContext)
     const [items, setItems] = useState<any[]>([])
     const [members, setMembers] = useState<any[]>([])
@@ -32,12 +33,12 @@ export default function ReimbursementPage() {
         
         if (!canManage) {
             const filtered = data?.filter((r: any) => r.member_id === currentUser?.id) || []
-            const { data: m } = await supabase.from('members').select('id,full_name')
-            const { data: p } = await supabase.from('programs').select('id,name')
+            const { data: m } = await supabase.from('members').select('id,full_name').eq('current_season_id', seasonId)
+            const { data: p } = await supabase.from('programs').select('id,name').eq('season_id', seasonId)
             setItems(filtered); setMembers(m || []); setPrograms(p || []); setLoading(false)
         } else {
-            const { data: m } = await supabase.from('members').select('id,full_name')
-            const { data: p } = await supabase.from('programs').select('id,name')
+            const { data: m } = await supabase.from('members').select('id,full_name').eq('current_season_id', seasonId)
+            const { data: p } = await supabase.from('programs').select('id,name').eq('season_id', seasonId)
             setItems(data || []); setMembers(m || []); setPrograms(p || []); setLoading(false)
         }
     }
@@ -65,7 +66,7 @@ export default function ReimbursementPage() {
         // Handle transaction creation if approved or paid
         if ((form.status === 'approved' || form.status === 'paid') && resultId) {
             // Check if transaction already exists for this reimbursement
-            const { data: existingTx } = await supabase.from('financial_transactions').select('id').eq('reimbursement_id', resultId).single()
+            const { data: existingTx } = await supabase.from('financial_transactions').select('id').eq('season_id', seasonId).eq('reimbursement_id', resultId).single()
             
             const txPayload = {
                 program_id: form.program_id || null,

@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
+import { useCurrentUser } from '@/lib/auth'
 import { getStatusColor, getStatusLabel } from '@/lib/utils'
 import { BarChart3, Plus, X, Upload, FileText, Download } from 'lucide-react'
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Cell } from 'recharts'
@@ -25,6 +26,8 @@ const PDF_COLUMNS = [
 ]
 
 export default function KPIPage() {
+    const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const [kpis, setKpis] = useState<any[]>([])
     const [programs, setPrograms] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
@@ -37,8 +40,8 @@ export default function KPIPage() {
 
     async function loadData() {
         setLoading(true)
-        const { data } = await supabase.from('program_kpis').select('*, program:programs(id,name)').order('created_at', { ascending: false })
-        const { data: p } = await supabase.from('programs').select('id,name').order('name')
+        const { data } = await supabase.from('program_kpis').select('*, program:programs(id,name)').eq('season_id', seasonId).order('created_at', { ascending: false })
+        const { data: p } = await supabase.from('programs').select('id,name').eq('season_id', seasonId).order('name')
         setKpis(data || []); setPrograms(p || []); setLoading(false)
     }
 

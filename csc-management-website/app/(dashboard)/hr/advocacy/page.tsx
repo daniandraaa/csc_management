@@ -24,6 +24,7 @@ const PDF_COLUMNS = [
 
 export default function AdvocacyPage() {
     const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const [items, setItems] = useState<any[]>([])
     const [members, setMembers] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
@@ -43,8 +44,8 @@ export default function AdvocacyPage() {
 
     async function loadData() {
         setLoading(true)
-        const { data } = await supabase.from('advocacy_aspirations').select('*, member:members!advocacy_aspirations_member_id_fkey(id,full_name)').order('created_at', { ascending: false })
-        const { data: m } = await supabase.from('members').select('id,full_name').order('full_name')
+        const { data } = await supabase.from('advocacy_aspirations').select('*, member:members!advocacy_aspirations_member_id_fkey(id,full_name)').eq('season_id', seasonId).order('created_at', { ascending: false })
+        const { data: m } = await supabase.from('members').select('id,full_name').eq('current_season_id', seasonId).order('full_name')
         setItems(data || []); setMembers(m || []); setLoading(false)
     }
 

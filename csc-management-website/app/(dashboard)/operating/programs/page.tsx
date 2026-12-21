@@ -14,6 +14,7 @@ import Linkify from '@/components/Linkify'
 export default function ProgramsPage() {
     const router = useRouter()
     const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     
     const canCreate = canPerformAction(currentUser, '/operating/programs', 'create')
     const canDelete = canPerformAction(currentUser, '/operating/programs', 'delete')
@@ -38,8 +39,8 @@ export default function ProgramsPage() {
 
     async function loadData() {
         setLoading(true)
-        const { data } = await supabase.from('programs').select('*, department:departments(name), pic:members!programs_pic_id_fkey(full_name)').order('created_at', { ascending: false })
-        const { data: m } = await supabase.from('members').select('id,full_name').order('full_name')
+        const { data } = await supabase.from('programs').select('*, department:departments(name), pic:members!programs_pic_id_fkey(full_name)').eq('season_id', seasonId).order('created_at', { ascending: false })
+        const { data: m } = await supabase.from('members').select('id,full_name').eq('current_season_id', seasonId).order('full_name')
         const { data: d } = await supabase.from('departments').select('id,name').order('name')
         setPrograms(data || []); setMembers(m || []); setDepartments(d || []); setLoading(false)
     }
@@ -86,14 +87,14 @@ export default function ProgramsPage() {
     async function handleDelete(id: string) { if (confirm('Hapus proker?')) { await supabase.from('programs').delete().eq('id', id); loadData() } }
 
     async function viewDetail(p: any) {
-        const { data } = await supabase.from('program_partners').select('*').eq('program_id', p.id)
+        const { data } = await supabase.from('program_partners').select('*').eq('season_id', seasonId).eq('program_id', p.id)
         setPartners(data || []); setShowDetail(p)
     }
 
     async function addPartner(programId: string) {
         await supabase.from('program_partners').insert({ ...partnerForm, program_id: programId })
         setPartnerForm({ partner_name: '', contact_person: '', contact_email: '', role_description: '' })
-        const { data } = await supabase.from('program_partners').select('*').eq('program_id', programId)
+        const { data } = await supabase.from('program_partners').select('*').eq('season_id', seasonId).eq('program_id', programId)
         setPartners(data || [])
     }
 

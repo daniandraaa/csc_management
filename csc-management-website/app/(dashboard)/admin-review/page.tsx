@@ -10,6 +10,7 @@ import { ShieldCheck, Plus, X, Search, CheckCircle2, XCircle, AlertCircle, Trash
 
 export default function AdminReviewPage() {
     const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const searchParams = useSearchParams()
     const docId = searchParams.get('docId')
     const [reviews, setReviews] = useState<any[]>([])
@@ -52,18 +53,18 @@ export default function AdminReviewPage() {
 
     async function loadData() {
         setLoading(true)
-        const { data, error } = await supabase.from('admin_reviews').select('*, submitter:members!admin_reviews_submitted_by_fkey(full_name,department,role)').order('created_at', { ascending: false })
+        const { data, error } = await supabase.from('admin_reviews').select('*, submitter:members!admin_reviews_submitted_by_fkey(full_name,department,role)').eq('season_id', seasonId).order('created_at', { ascending: false })
         
         // Coba fetch document relasi secara terpisah jika kolom document_id sudah ada
         let reviewsData = data || []
-        const { data: withDocs, error: testErr } = await supabase.from('admin_reviews').select('id, document_id, document:documents(title, document_number, file_url)').limit(1)
+        const { data: withDocs, error: testErr } = await supabase.from('admin_reviews').select('id, document_id, document:documents(title, document_number, file_url)').eq('season_id', seasonId).limit(1)
         
         if (!testErr && withDocs) {
-            const { data: fullDocs } = await supabase.from('admin_reviews').select('*, submitter:members!admin_reviews_submitted_by_fkey(full_name,department,role), document:documents(title, document_number, file_url)').order('created_at', { ascending: false })
+            const { data: fullDocs } = await supabase.from('admin_reviews').select('*, submitter:members!admin_reviews_submitted_by_fkey(full_name,department,role), document:documents(title, document_number, file_url)').eq('season_id', seasonId).order('created_at', { ascending: false })
             if (fullDocs) reviewsData = fullDocs
         }
-        const { data: m } = await supabase.from('members').select('id,full_name')
-        const { data: d } = await supabase.from('documents').select('id,title,document_number,file_url').order('document_date', { ascending: false })
+        const { data: m } = await supabase.from('members').select('id,full_name').eq('current_season_id', seasonId)
+        const { data: d } = await supabase.from('documents').select('id,title,document_number,file_url').eq('season_id', seasonId).order('document_date', { ascending: false })
 
         let filtered = reviewsData
         // Business Partners only see their own submissions
@@ -81,7 +82,7 @@ export default function AdminReviewPage() {
     const [editId, setEditId] = useState<string | null>(null)
 
     async function loadRevisionLogs(reviewId: string) {
-        const { data } = await supabase.from('admin_revision_logs').select('*, reviewer:members!admin_revision_logs_revised_by_fkey(full_name,role)').eq('review_id', reviewId).order('revision_number', { ascending: true })
+        const { data } = await supabase.from('admin_revision_logs').select('*, reviewer:members!admin_revision_logs_revised_by_fkey(full_name,role)').eq('season_id', seasonId).eq('review_id', reviewId).order('revision_number', { ascending: true })
         setRevisionLogs(data || [])
     }
 

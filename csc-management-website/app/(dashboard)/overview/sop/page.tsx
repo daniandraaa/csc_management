@@ -2,10 +2,13 @@
 
 import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
+import { useCurrentUser } from '@/lib/auth'
 import { FileText as FileTextIcon, MessageSquare } from 'lucide-react'
 import SopChatbot from '@/components/SopChatbot'
 
 export default function OverviewSOPPage() {
+    const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const [sops, setSops] = useState<any[]>([])
     const [departments, setDepartments] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
@@ -17,7 +20,7 @@ export default function OverviewSOPPage() {
 
     async function loadData() {
         setLoading(true)
-        const { data } = await supabase.from('sop_guides').select('*, department:departments(name)').eq('is_active', true).order('title')
+        const { data } = await supabase.from('sop_guides').select('*, department:departments(name)').eq('season_id', seasonId).eq('is_active', true).order('title')
         const { data: d } = await supabase.from('departments').select('id,name')
         setSops(data || [])
         setDepartments(d || [])

@@ -27,6 +27,7 @@ const PDF_COLUMNS = [
 
 export default function ContentPage() {
     const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const canManage = canManageModule(currentUser, 'content')
     const [plans, setPlans] = useState<any[]>([])
     const [members, setMembers] = useState<any[]>([])
@@ -44,8 +45,8 @@ export default function ContentPage() {
 
     async function loadData() {
         setLoading(true)
-        const { data } = await supabase.from('content_plans').select('*, assignee:members!content_plans_assigned_to_fkey(full_name)').order('scheduled_date', { ascending: true })
-        const { data: m } = await supabase.from('members').select('id,full_name').order('full_name')
+        const { data } = await supabase.from('content_plans').select('*, assignee:members!content_plans_assigned_to_fkey(full_name)').eq('season_id', seasonId).order('scheduled_date', { ascending: true })
+        const { data: m } = await supabase.from('members').select('id,full_name').eq('current_season_id', seasonId).order('full_name')
         setPlans(data || [])
         setMembers(m || [])
         setLoading(false)

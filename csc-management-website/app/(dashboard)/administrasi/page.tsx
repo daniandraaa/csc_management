@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
+import { useCurrentUser } from '@/lib/auth'
 import { 
     FileText, 
     FileWarning, 
@@ -17,6 +18,8 @@ import { getStatusColor, getStatusLabel, formatDateShort } from '@/lib/utils'
 import './admin-responsive.css'
 
 export default function AdministrasiDashboard() {
+    const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const [loading, setLoading] = useState(true)
     const [stats, setStats] = useState({
         total: 128,
@@ -50,7 +53,7 @@ export default function AdministrasiDashboard() {
         setLoading(true)
         
         // 1. Fetch Total Programs for Compliance Score
-        const { count: pCount } = await supabase.from('programs').select('*', { count: 'exact', head: true })
+        const { count: pCount } = await supabase.from('programs').select('*', { count: 'exact', head: true }).eq('season_id', seasonId)
         if (pCount) setTotalPrograms(pCount)
 
         // 2. Fetch Recent Documents with Program Dates
@@ -60,7 +63,7 @@ export default function AdministrasiDashboard() {
                 *,
                 submitter:members!admin_reviews_submitted_by_fkey(full_name,department,role),
                 program:programs(name, start_date, end_date)
-            `)
+            `).eq('season_id', seasonId)
             .order('created_at', { ascending: false })
 
         if (docs && docs.length > 0) {
@@ -163,10 +166,10 @@ export default function AdministrasiDashboard() {
         }
         
         // 3. Fetch KPI Stats
-        const { count: totalDocs } = await supabase.from('admin_reviews').select('*', { count: 'exact', head: true })
-        const { count: pendingDocs } = await supabase.from('admin_reviews').select('*', { count: 'exact', head: true }).eq('admin_status', 'pending')
-        const { count: revisiDocs } = await supabase.from('admin_reviews').select('*', { count: 'exact', head: true }).eq('admin_status', 'revision_needed')
-        const { count: approvedDocs } = await supabase.from('admin_reviews').select('*', { count: 'exact', head: true }).eq('admin_status', 'approved')
+        const { count: totalDocs } = await supabase.from('admin_reviews').select('*', { count: 'exact', head: true }).eq('season_id', seasonId)
+        const { count: pendingDocs } = await supabase.from('admin_reviews').select('*', { count: 'exact', head: true }).eq('season_id', seasonId).eq('admin_status', 'pending')
+        const { count: revisiDocs } = await supabase.from('admin_reviews').select('*', { count: 'exact', head: true }).eq('season_id', seasonId).eq('admin_status', 'revision_needed')
+        const { count: approvedDocs } = await supabase.from('admin_reviews').select('*', { count: 'exact', head: true }).eq('season_id', seasonId).eq('admin_status', 'approved')
 
         if (totalDocs !== null) {
             setStats(prev => ({
@@ -181,7 +184,7 @@ export default function AdministrasiDashboard() {
         // 4. Fetch Evaluations for Compliance Score and Leaderboard
         const { data: evals, error: evalsError } = await supabase
             .from('admin_reviews')
-            .select('score:doc_score, program:programs(department:departments(name))')
+            .select('score:doc_score, program:programs(department:departments(name))').eq('season_id', seasonId)
             .not('doc_score', 'is', null)
         
         if (evals && evals.length > 0) {
@@ -208,7 +211,7 @@ export default function AdministrasiDashboard() {
         }
 
         // 5. Calculate Upcoming Deadlines from Programs
-        const { data: allPrograms } = await supabase.from('programs').select('name, start_date, end_date')
+        const { data: allPrograms } = await supabase.from('programs').select('name, start_date, end_date').eq('season_id', seasonId)
         const upcoming: any[] = []
         const today = new Date()
         today.setHours(0,0,0,0)

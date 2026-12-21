@@ -21,6 +21,7 @@ export default function SopChatbot({ sop, onClose }: { sop: any, onClose: () => 
             
             const { data } = await supabase.from('sop_chatbot_logs')
                 .select('*')
+                .eq('season_id', user.season_id ?? '')
                 .eq('sop_id', sop.id)
                 .eq('member_id', user.id)
                 .order('created_at', { ascending: true })

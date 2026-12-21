@@ -124,6 +124,7 @@ const roleColors: Record<string, { bg: string; text: string }> = {
 export default function Sidebar() {
     const pathname = usePathname()
     const { currentUser, currentSeason, logout } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const [showPasswordModal, setShowPasswordModal] = useState(false)
     const [oldPassword, setOldPassword] = useState('')
     const [newPw, setNewPw] = useState('')
@@ -137,21 +138,21 @@ export default function Sidebar() {
     const [counts, setCounts] = useState<Record<string, number>>({})
 
     const fetchCounts = useCallback(async () => {
-        if (!currentUser) return
+        if (!currentUser || !seasonId) return
         
         const results: Record<string, number> = {}
         
         // 1. Content Requests (Marketing/Admin/BOE see all pending, others see their own?)
         // Actually usually manager see pending
-        const { count: cReq } = await supabase.from('content_requests').select('*', { count: 'exact', head: true }).eq('status', 'pending')
+        const { count: cReq } = await supabase.from('content_requests').select('*', { count: 'exact', head: true }).eq('season_id', seasonId).eq('status', 'pending')
         results.content = cReq || 0
 
         // 2. PR Requests
-        const { count: pReq } = await supabase.from('pr_requests').select('*', { count: 'exact', head: true }).eq('status', 'pending')
+        const { count: pReq } = await supabase.from('pr_requests').select('*', { count: 'exact', head: true }).eq('season_id', seasonId).eq('status', 'pending')
         results.pr_request = pReq || 0
 
         // 3. Reimbursements (Finance see all pending, members see their own)
-        let reQuery = supabase.from('reimbursements').select('*', { count: 'exact', head: true }).eq('status', 'pending')
+        let reQuery = supabase.from('reimbursements').select('*', { count: 'exact', head: true }).eq('season_id', seasonId).eq('status', 'pending')
         if (!canManageModule(currentUser, 'reimbursement')) {
             reQuery = reQuery.eq('member_id', currentUser.id)
         }
@@ -159,17 +160,17 @@ export default function Sidebar() {
         results.reimbursement = reCount || 0
 
         // 4. Jobdesk PR (Current user's on going/pending tasks)
-        const { count: jdCount } = await supabase.from('pr_jobdesk').select('*', { count: 'exact', head: true }).eq('pic_id', currentUser.id).neq('status', 'done')
+        const { count: jdCount } = await supabase.from('pr_jobdesk').select('*', { count: 'exact', head: true }).eq('season_id', seasonId).eq('pic_id', currentUser.id).neq('status', 'done')
         results.pr_jobdesk = jdCount || 0
 
         // 5. HR (Advocacy & Counseling)
-        const { count: advCount } = await supabase.from('advocacy_aspirations').select('*', { count: 'exact', head: true }).eq('status', 'pending')
-        const { count: csCount } = await supabase.from('counseling_requests').select('*', { count: 'exact', head: true }).eq('status', 'pending')
+        const { count: advCount } = await supabase.from('advocacy_aspirations').select('*', { count: 'exact', head: true }).eq('season_id', seasonId).eq('status', 'pending')
+        const { count: csCount } = await supabase.from('counseling_requests').select('*', { count: 'exact', head: true }).eq('season_id', seasonId).eq('status', 'pending')
         results.advocacy = advCount || 0
         results.counseling = csCount || 0
 
         // 6. Orders (Operating/Business - show handled items that are not done)
-        let oQuery = supabase.from('external_orders').select('*', { count: 'exact', head: true }).neq('status', 'completed')
+        let oQuery = supabase.from('external_orders').select('*', { count: 'exact', head: true }).eq('season_id', seasonId).neq('status', 'completed')
         if (currentUser.role === 'Staff') {
             oQuery = oQuery.eq('handled_by', currentUser.id)
         }
@@ -177,11 +178,11 @@ export default function Sidebar() {
         results.orders = oCount || 0
 
         // 7. Admin Review (Documents in draft/review status)
-        const { count: dCount } = await supabase.from('documents').select('*', { count: 'exact', head: true }).in('status', ['draft', 'review'])
+        const { count: dCount } = await supabase.from('documents').select('*', { count: 'exact', head: true }).eq('season_id', seasonId).in('status', ['draft', 'review'])
         results.admin_review = dCount || 0
 
         setCounts(results)
-    }, [currentUser])
+    }, [currentUser, seasonId])
 
     useEffect(() => {
         fetchCounts()

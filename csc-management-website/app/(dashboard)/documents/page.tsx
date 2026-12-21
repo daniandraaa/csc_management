@@ -41,6 +41,7 @@ function DocumentsContent() {
     const [editId, setEditId] = useState<string | null>(null)
     const [showDetail, setShowDetail] = useState<any>(null)
     const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const router = useRouter()
     const searchParams = useSearchParams()
     const paramCategory = searchParams.get('category')
@@ -52,7 +53,7 @@ function DocumentsContent() {
 
     async function loadData() {
         setLoading(true)
-        let query = supabase.from('documents').select('*, handler:members!documents_handled_by_fkey(full_name)')
+        let query = supabase.from('documents').select('*, handler:members!documents_handled_by_fkey(full_name)').eq('season_id', seasonId)
         
         if (isPr) {
             // Include old categories for compatibility
@@ -68,7 +69,7 @@ function DocumentsContent() {
 
         const { data } = await query.order('document_date', { ascending: false })
         
-        let membersQuery = supabase.from('members').select('id, full_name, department')
+        let membersQuery = supabase.from('members').select('id, full_name, department').eq('current_season_id', seasonId)
         if (isPr) {
             membersQuery = membersQuery.eq('department', 'Marketing')
         }

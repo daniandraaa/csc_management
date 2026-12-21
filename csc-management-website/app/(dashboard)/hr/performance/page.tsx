@@ -27,6 +27,7 @@ function getYears() {
 
 export default function PerformancePage() {
     const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const canCreate = canPerformAction(currentUser, '/hr/performance', 'create')
 
     const [rankings, setRankings] = useState<any[]>([])
@@ -58,10 +59,10 @@ export default function PerformancePage() {
     async function loadData() {
         setLoading(true)
         const { data: r, error: rErr } = await supabase.from('performance_rankings')
-            .select('*, member:members!performance_rankings_member_id_fkey(id,full_name,email,department,role,photo_url)')
+            .select('*, member:members!performance_rankings_member_id_fkey(id,full_name,email,department,role,photo_url)').eq('season_id', seasonId)
             .order('score', { ascending: false })
         const { data: m } = await supabase.from('members')
-            .select('id,full_name')
+            .select('id,full_name').eq('current_season_id', seasonId)
             .neq('role', 'Business Partner')
             .order('full_name')
         if (rErr) console.error('Load rankings error:', rErr)

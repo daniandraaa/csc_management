@@ -10,6 +10,7 @@ import Linkify from '@/components/Linkify'
 
 export default function OverviewLogbookPage() {
     const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const [entries, setEntries] = useState<any[]>([])
     const [members, setMembers] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
@@ -26,7 +27,7 @@ export default function OverviewLogbookPage() {
 
     async function loadData() {
         setLoading(true)
-        let query = supabase.from('logbook_entries').select('*, member:members(id,full_name,department)').order('date', { ascending: false })
+        let query = supabase.from('logbook_entries').select('*, member:members(id,full_name,department)').eq('season_id', seasonId).order('date', { ascending: false })
 
         if (viewAll && canManage) {
             if (selectedMember) query = query.eq('member_id', selectedMember)
@@ -38,7 +39,7 @@ export default function OverviewLogbookPage() {
         setEntries(data || [])
 
         if (canManage && members.length === 0) {
-            const { data: m } = await supabase.from('members').select('id,full_name').order('full_name')
+            const { data: m } = await supabase.from('members').select('id,full_name').eq('current_season_id', seasonId).order('full_name')
             setMembers(m || [])
         }
         setLoading(false)

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo } from 'react'
 import { supabase } from '@/lib/supabase'
+import { useCurrentUser } from '@/lib/auth'
 import { Trophy, ChevronLeft, ChevronRight, Search, Calculator } from 'lucide-react'
 
 const QUARTERS = ['Q1', 'Q2', 'Q3', 'Q4']
@@ -21,6 +22,8 @@ function getYears() {
 }
 
 export default function OverviewPerformancePage() {
+    const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const [rankings, setRankings] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
     const [search, setSearch] = useState('')
@@ -34,7 +37,7 @@ export default function OverviewPerformancePage() {
     async function loadData() {
         setLoading(true)
         const { data } = await supabase.from('performance_rankings')
-            .select('*, member:members!performance_rankings_member_id_fkey(id,full_name,department,role)')
+            .select('*, member:members!performance_rankings_member_id_fkey(id,full_name,department,role)').eq('season_id', seasonId)
             .order('score', { ascending: false })
         setRankings(data || [])
         setLoading(false)

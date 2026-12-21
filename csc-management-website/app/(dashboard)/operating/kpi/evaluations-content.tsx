@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
+import { useCurrentUser } from '@/lib/auth'
 import { formatDateShort } from '@/lib/utils'
 import { ClipboardCheck, Plus, X, Upload, FileText, Download } from 'lucide-react'
 import CsvImportModal from '@/components/CsvImportModal'
@@ -23,6 +24,8 @@ const PDF_COLUMNS = [
 ]
 
 export default function EvaluationsPage() {
+    const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const [evals, setEvals] = useState<any[]>([])
     const [programs, setPrograms] = useState<any[]>([])
     const [members, setMembers] = useState<any[]>([])
@@ -36,9 +39,9 @@ export default function EvaluationsPage() {
 
     async function loadData() {
         setLoading(true)
-        const { data } = await supabase.from('program_evaluations').select('*, program:programs(name), evaluator:members!program_evaluations_evaluated_by_fkey(full_name)').order('evaluation_date', { ascending: false })
-        const { data: p } = await supabase.from('programs').select('id,name')
-        const { data: m } = await supabase.from('members').select('id,full_name')
+        const { data } = await supabase.from('program_evaluations').select('*, program:programs(name), evaluator:members!program_evaluations_evaluated_by_fkey(full_name)').eq('season_id', seasonId).order('evaluation_date', { ascending: false })
+        const { data: p } = await supabase.from('programs').select('id,name').eq('season_id', seasonId)
+        const { data: m } = await supabase.from('members').select('id,full_name').eq('current_season_id', seasonId)
         setEvals(data || []); setPrograms(p || []); setMembers(m || []); setLoading(false)
     }
 

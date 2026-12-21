@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
+import { useCurrentUser } from '@/lib/auth'
 import { getStatusColor, getStatusLabel } from '@/lib/utils'
 import { Handshake, Plus, X, Search, Upload, FileText, Download, ClipboardCheck } from 'lucide-react'
 import CsvImportModal from '@/components/CsvImportModal'
@@ -26,6 +27,8 @@ const PDF_COLUMNS = [
 ]
 
 export default function PartnersPage() {
+    const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const [partners, setPartners] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
     const [showModal, setShowModal] = useState(false)
@@ -40,7 +43,7 @@ export default function PartnersPage() {
 
     async function loadData() {
         setLoading(true)
-        const { data } = await supabase.from('business_partners').select('*').order('company_name')
+        const { data } = await supabase.from('business_partners').select('*').eq('season_id', seasonId).order('company_name')
         setPartners(data || []); setLoading(false)
     }
 

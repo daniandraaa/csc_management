@@ -8,6 +8,7 @@ import { ClipboardCheck, FileText } from 'lucide-react'
 
 export default function OverviewEvaluationsPage() {
     const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const [evals, setEvals] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
 
@@ -23,7 +24,7 @@ export default function OverviewEvaluationsPage() {
         // 1. Get all programs assigned to the current user via HR attendance
         const { data: asm } = await supabase
             .from('attendance_session_members')
-            .select('session:attendance_sessions!inner(source_type, source_id)')
+            .select('session:attendance_sessions!inner(source_type, source_id)').eq('season_id', seasonId)
             .eq('member_id', currentUser?.id)
             .eq('session.source_type', 'program')
             .eq('role_type', 'Panitia')
@@ -42,7 +43,7 @@ export default function OverviewEvaluationsPage() {
         // 2. Fetch evaluations for those programs
         const { data } = await supabase
             .from('program_evaluations')
-            .select('*, program:programs(name), evaluator:members!program_evaluations_evaluated_by_fkey(full_name)')
+            .select('*, program:programs(name), evaluator:members!program_evaluations_evaluated_by_fkey(full_name)').eq('season_id', seasonId)
             .in('program_id', allowedProgramIds)
             .order('evaluation_date', { ascending: false })
             

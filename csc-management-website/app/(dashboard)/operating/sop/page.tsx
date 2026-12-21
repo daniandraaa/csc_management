@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
+import { useCurrentUser } from '@/lib/auth'
 import { FileText as FileTextIcon, Plus, X, Upload, FileText, Download, MessageSquare } from 'lucide-react'
 import CsvImportModal from '@/components/CsvImportModal'
 import SopChatbot from '@/components/SopChatbot'
@@ -25,6 +26,8 @@ const PDF_COLUMNS = [
 ]
 
 export default function SOPPage() {
+    const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const [sops, setSops] = useState<any[]>([])
     const [departments, setDepartments] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
@@ -41,7 +44,7 @@ export default function SOPPage() {
 
     async function loadData() {
         setLoading(true)
-        const { data } = await supabase.from('sop_guides').select('*, department:departments(name)').eq('is_active', true).order('title')
+        const { data } = await supabase.from('sop_guides').select('*, department:departments(name)').eq('season_id', seasonId).eq('is_active', true).order('title')
         const { data: d } = await supabase.from('departments').select('id,name')
         setSops(data || []); setDepartments(d || []); setLoading(false)
     }

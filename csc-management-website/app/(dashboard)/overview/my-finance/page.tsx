@@ -8,6 +8,7 @@ import { DollarSign, Receipt, Clock, AlertCircle, CheckCircle2, Plus, X } from '
 
 export default function MyFinancePage() {
     const { currentUser } = useCurrentUser()
+    const seasonId = currentUser?.season_id ?? ''
     const [kasHistory, setKasHistory] = useState<any[]>([])
     const [reimbursements, setReimbursements] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
@@ -27,12 +28,12 @@ export default function MyFinancePage() {
     async function loadData() {
         setLoading(true)
         const { data: kas } = await supabase.from('member_kas')
-            .select('*')
+            .select('*').eq('season_id', seasonId)
             .eq('member_id', currentUser?.id)
             .order('month', { ascending: false })
         
         const { data: re } = await supabase.from('reimbursements')
-            .select('*')
+            .select('*').eq('season_id', seasonId)
             .eq('member_id', currentUser?.id)
             .order('created_at', { ascending: false })
             .limit(5)
