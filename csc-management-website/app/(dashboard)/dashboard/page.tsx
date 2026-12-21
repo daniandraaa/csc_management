@@ -4,19 +4,23 @@ import { useState, useEffect } from 'react'
 import { supabase, requireSeasonId } from '@/lib/supabase'
 import { useCurrentUser } from '@/lib/auth'
 import { formatCurrency, formatDateShort, getInitials } from '@/lib/utils'
+import { buildFinanceYear, seasonOperatingYear, summarizeKpis } from '@/lib/dashboard'
 import {
-    Users, FolderKanban, DollarSign, BarChart3,
-    TrendingUp, TrendingDown, CalendarCheck, FileText,
+    Users, FolderKanban, DollarSign,
+    CalendarCheck, FileText,
     ArrowUpRight, CheckCircle2, Clock, AlertTriangle,
-    Receipt, Handshake, Trophy
+    Receipt, Handshake
 } from 'lucide-react'
 import {
     BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
-    ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line, Area, AreaChart
+    ResponsiveContainer, PieChart, Pie, Cell
 } from 'recharts'
 
+const MONTHS_FULL_ID = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
+
 export default function DashboardPage() {
-    const { currentUser } = useCurrentUser()
+    const { currentUser, currentSeason } = useCurrentUser()
+    const { year: financeYear, fallback: financeYearFallback } = seasonOperatingYear(currentSeason?.id === currentUser?.season_id ? currentSeason : null)
     const [memberCount, setMemberCount] = useState(0)
     const [programCount, setProgramCount] = useState(0)
     const [totalBudget, setTotalBudget] = useState(0)
@@ -26,6 +30,7 @@ export default function DashboardPage() {
     const [recentLogs, setRecentLogs] = useState<any[]>([])
     const [quickStats, setQuickStats] = useState({ events: 0, sop: 0, pendingReimburse: 0, partners: 0 })
     const [topRankings, setTopRankings] = useState<any[]>([])
+    const [kpiSummary, setKpiSummary] = useState<ReturnType<typeof summarizeKpis>>({ overall: null, perProgram: [] })
     const [loading, setLoading] = useState(true)
     const [loadError, setLoadError] = useState<string | null>(null)
     const [loadedScope, setLoadedScope] = useState<string | null>(null)
@@ -81,22 +86,12 @@ export default function DashboardPage() {
                     { name: 'Batal', value: statusCounts.cancelled, color: '#ef4444' },
                 ]))
 
-                // 4. Finance Chart (last 6 months)
-                const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-                const financeMap: Record<string, { income: number, expense: number }> = {}
-                txns?.forEach(t => {
-                    const m = months[new Date(t.transaction_date).getMonth()]
-                    if (!financeMap[m]) financeMap[m] = { income: 0, expense: 0 }
-                    if (t.type === 'income') financeMap[m].income += t.amount
-                    else financeMap[m].expense += t.amount
-                })
-                const currentMonthIdx = new Date().getMonth()
-                const chartData = months.slice(Math.max(0, currentMonthIdx - 5), currentMonthIdx + 1).map(m => ({
-                    name: m,
-                    income: financeMap[m]?.income || 0,
-                    expense: financeMap[m]?.expense || 0
-                }))
-                updates.push(() => setFinanceHistory(chartData))
+                // 4. Finance Chart: Jan–Des of the season's operating year (season-scoped transactions only)
+                updates.push(() => setFinanceHistory(buildFinanceYear(txns, financeYear)))
+
+                // 4b. KPI achievement of this season
+                const { data: kpis } = await checked(supabase.from('program_kpis').select('target_value, current_value, weight, program:programs(name)').eq('season_id', seasonId))
+                updates.push(() => setKpiSummary(summarizeKpis(kpis)))
 
                 // 5. Recent Activities
                 const logs: any[] = []
@@ -121,7 +116,7 @@ export default function DashboardPage() {
                 updates.push(() => setQuickStats({ events: eCount || 0, sop: sCount || 0, pendingReimburse: rCount || 0, partners: pCount || 0 }))
 
                 // 7. Top Performance (Current Month)
-                const currentMonthStr = `${months[currentMonthIdx]} ${new Date().getFullYear()}`
+                const currentMonthStr = `${MONTHS_FULL_ID[new Date().getMonth()]} ${new Date().getFullYear()}`
                 const { data: perf } = await checked(supabase.from('performance_rankings')
                     .select('*, member:members!performance_rankings_member_id_fkey(full_name, department, photo_url)').eq('season_id', seasonId)
                     .eq('period', currentMonthStr)
@@ -141,7 +136,7 @@ export default function DashboardPage() {
         }
         loadDashboardData()
         return () => { cancelled = true }
-    }, [currentUser])
+    }, [currentUser, financeYear])
     if (loadError || loading || !currentUser || loadedScope !== `${currentUser.id}:${currentUser.season_id}`) {
         return <div className="page-container" role={loadError ? 'alert' : 'status'}>{loadError || 'Memuat dashboard season...'}</div>
     }
@@ -180,23 +175,17 @@ export default function DashboardPage() {
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
                     <div className="card lg:col-span-2">
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-                            <div><h3 style={{ fontSize: '0.9375rem', fontWeight: 600 }}>Tren KPI Organisasi</h3><p style={{ fontSize: '0.8125rem', color: 'var(--color-text-secondary)' }}>Target vs Aktual (6 bulan terakhir)</p></div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}><TrendingUp size={16} style={{ color: 'var(--color-success)' }} /><span style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--color-success)' }}>+8.2%</span></div>
+                            <div><h3 style={{ fontSize: '0.9375rem', fontWeight: 600 }}>Capaian KPI Periode Ini</h3><p style={{ fontSize: '0.8125rem', color: 'var(--color-text-secondary)' }}>Per program: Σ(min(aktual/target, 100%) × bobot) ÷ Σ bobot</p></div>
+                            {kpiSummary.overall !== null && <span style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--color-success)' }}>Total {kpiSummary.overall}%</span>}
                         </div>
                         <div style={{ height: 240, width: '100%' }}>
-                            <ResponsiveContainer width="100%" height="100%">
-                                <AreaChart data={[
-                                    { name: 'Jan', target: 85, actual: 78 },
-                                    { name: 'Feb', target: 85, actual: 82 },
-                                    { name: 'Mar', target: 85, actual: 90 },
-                                    { name: 'Apr', target: 90, actual: 88 },
-                                    { name: 'May', target: 90, actual: 92 },
-                                    { name: 'Jun', target: 90, actual: 95 },
-                                ]}>
-                                    <defs><linearGradient id="colorActual" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#3b82f6" stopOpacity={0.15} /><stop offset="95%" stopColor="#3b82f6" stopOpacity={0} /></linearGradient></defs>
-                                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" /><XAxis dataKey="name" tick={{ fontSize: 10 }} stroke="#94a3b8" /><YAxis tick={{ fontSize: 10 }} stroke="#94a3b8" domain={[50, 100]} /><Tooltip /><Area type="monotone" dataKey="actual" stroke="#3b82f6" strokeWidth={2} fill="url(#colorActual)" /><Line type="monotone" dataKey="target" stroke="#ef4444" strokeWidth={2} strokeDasharray="5 5" dot={false} />
-                                </AreaChart>
-                            </ResponsiveContainer>
+                            {kpiSummary.perProgram.length === 0 ? (
+                                <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.8125rem', color: 'var(--color-text-tertiary)' }}>Belum ada KPI di periode ini</div>
+                            ) : (
+                                <ResponsiveContainer width="100%" height="100%">
+                                    <BarChart data={kpiSummary.perProgram}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" /><XAxis dataKey="name" tick={{ fontSize: 10 }} stroke="#94a3b8" /><YAxis tick={{ fontSize: 10 }} stroke="#94a3b8" domain={[0, 100]} tickFormatter={(v) => `${v}%`} /><Tooltip formatter={(value) => `${value}%`} /><Bar dataKey="capaian" fill="#3b82f6" radius={[4, 4, 0, 0]} name="Capaian" /></BarChart>
+                                </ResponsiveContainer>
+                            )}
                         </div>
                     </div>
                     <div className="card">
@@ -297,7 +286,8 @@ export default function DashboardPage() {
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
                     <div className="card">
-                        <h3 style={{ fontSize: '0.9375rem', fontWeight: 600, marginBottom: '1rem' }}>Keuangan (Pemasukan vs Pengeluaran)</h3>
+                        <h3 style={{ fontSize: '0.9375rem', fontWeight: 600, marginBottom: financeYearFallback ? '0.25rem' : '1rem' }}>Keuangan {financeYear} (Jan–Des) — Pemasukan vs Pengeluaran</h3>
+                        {financeYearFallback && <p style={{ fontSize: '0.75rem', color: 'var(--color-text-tertiary)', marginBottom: '0.75rem' }}>Tahun periode belum diatur; memakai tahun berjalan.</p>}
                         <div style={{ height: 220, width: '100%' }}>
                             <ResponsiveContainer width="100%" height="100%">
                                 <BarChart data={financeHistory}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" /><XAxis dataKey="name" tick={{ fontSize: 10 }} stroke="#94a3b8" /><YAxis tick={{ fontSize: 10 }} stroke="#94a3b8" tickFormatter={(v) => `${(v / 1000000).toFixed(0)}jt`} /><Tooltip formatter={(value) => formatCurrency(Number(value || 0))} /><Bar dataKey="income" fill="#22c55e" radius={[4, 4, 0, 0]} name="Pemasukan" /><Bar dataKey="expense" fill="#ef4444" radius={[4, 4, 0, 0]} name="Pengeluaran" /></BarChart>

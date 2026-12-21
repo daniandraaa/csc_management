@@ -50,7 +50,8 @@ function dashboard(db, user) {
   const jsx = (type, props) => ({type, props})
   const component = load('app/(dashboard)/dashboard/page.tsx', {
     react, 'react/jsx-runtime': {jsx, jsxs: jsx}, '@/lib/supabase': helpers(db),
-    '@/lib/auth': {useCurrentUser: () => ({currentUser: user})},
+    '@/lib/auth': {useCurrentUser: () => ({currentUser: user, currentSeason: {id: user.season_id, year_end: 2027}})},
+    '@/lib/dashboard': load('lib/dashboard.ts', {}),
     '@/lib/utils': {formatCurrency: String, formatDateShort: String, getInitials: String},
     'lucide-react': {}, recharts: {}
   }).default
