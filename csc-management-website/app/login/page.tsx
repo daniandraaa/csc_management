@@ -318,9 +318,9 @@ export default function LoginPage() {
                                     background: '#fffaf5', color: '#431407',
                                     fontSize: '0.875rem', fontWeight: 600,
                                 }}>
-                                    <Building2 size={15} color="#9a3412" />
-                                    <span>{currentSeason.cabinet_name} · {currentSeason.name}</span>
-                                    <span style={{ marginLeft: 'auto', fontSize: '0.625rem', background: '#dcfce7', color: '#16a34a', padding: '0.1rem 0.45rem', borderRadius: 9999, fontWeight: 700 }}>
+                                    <Building2 size={15} color="#9a3412" style={{ flexShrink: 0 }} />
+                                    <span style={{ flex: 1, minWidth: 0 }}>{currentSeason.cabinet_name} · {currentSeason.name}</span>
+                                    <span style={{ flexShrink: 0, whiteSpace: 'nowrap', fontSize: '0.625rem', background: '#dcfce7', color: '#16a34a', padding: '0.1rem 0.45rem', borderRadius: 9999, fontWeight: 700 }}>
                                         Kabinet Aktif
                                     </span>
                                 </div>
