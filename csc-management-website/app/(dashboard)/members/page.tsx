@@ -67,6 +67,9 @@ export default function MembersPage() {
     const [editId, setEditId] = useState<string | null>(null)
     const [deleteMember, setDeleteMember] = useState<{ id: string, full_name: string } | null>(null)
     const [showDeleteModal, setShowDeleteModal] = useState(false)
+    const [loadError, setLoadError] = useState('')
+    const [formError, setFormError] = useState('')
+    const [saving, setSaving] = useState(false)
 
     const canCreate = canPerformAction(currentUser, '/members', 'create')
     const canDeleteMember = canPerformAction(currentUser, '/members', 'delete')
@@ -78,16 +81,41 @@ export default function MembersPage() {
 
     async function loadData() {
         setLoading(true)
-        const { data } = await supabase.from('members').select('*').eq('season_id', currentSeason?.id || null).order('full_name').limit(5000)
-        setMembers(data || [])
+        setLoadError('')
+        const seasonId = currentSeason?.id
+        if (!seasonId) {
+            setMembers([])
+            setLoadError('Periode aktif tidak tersedia. Data anggota tidak dapat dimuat.')
+            setLoading(false)
+            return
+        }
+        const { data, error } = await supabase.from('members').select('*').eq('current_season_id', seasonId).order('full_name').limit(5000)
+        if (error) {
+            setMembers([])
+            setLoadError('Gagal memuat data anggota: ' + error.message)
+        } else {
+            setMembers(data || [])
+        }
         setLoading(false)
     }
 
     async function handleSubmit(e: React.FormEvent) {
         e.preventDefault()
-        const formData = { ...form, season_id: currentSeason?.id || null }
-        if (editId) { await supabase.from('members').update(formData).eq('id', editId) }
-        else { await supabase.from('members').insert(formData) }
+        setFormError('')
+        const seasonId = currentSeason?.id
+        if (!seasonId) {
+            setFormError('Periode aktif tidak tersedia. Anggota tidak dapat disimpan.')
+            return
+        }
+        setSaving(true)
+        const { error } = editId
+            ? await supabase.from('members').update({ ...form }).eq('id', editId).eq('current_season_id', seasonId)
+            : await supabase.from('members').insert({ ...form, current_season_id: seasonId, season_id: seasonId })
+        setSaving(false)
+        if (error) {
+            setFormError('Gagal menyimpan anggota: ' + error.message)
+            return
+        }
         setShowModal(false); setEditId(null)
         setForm({ full_name: '', nim: '', email: '', phone: '', whatsapp: '', department: '', role: '', position: '' })
         loadData()
@@ -111,6 +139,11 @@ export default function MembersPage() {
 
     async function handleCsvImport(rows: Record<string, string>[]) {
         if (rows.length === 0) return
+        const seasonId = currentSeason?.id
+        if (!seasonId) {
+            alert('Periode aktif tidak tersedia. Data tidak diimpor.')
+            return
+        }
         
         const toInsert = rows.map(row => {
             // Normalize Role (e.g. C-Level -> C Level)
@@ -127,6 +160,8 @@ export default function MembersPage() {
                 department: row.department || null,
                 role: role,
                 position: row.position || null,
+                current_season_id: seasonId,
+                season_id: seasonId,
             }
         }).filter(r => r.full_name) // Ensure full_name is present
 
@@ -155,6 +190,7 @@ export default function MembersPage() {
                 <h1 className="page-title">Anggota CSC ({members.length})</h1>
                 <p className="page-subtitle">Direktori anggota Community Support Center Telkom University</p>
 
+                {loadError && <div role="alert" style={{ padding: '0.75rem 1rem', background: '#fef2f2', color: '#b91c1c', borderRadius: '0.5rem', marginBottom: '1rem', fontSize: '0.875rem' }}>{loadError}</div>}
                 <div className="stats-grid">
                     {DEPARTMENTS.map(dept => {
                         const count = members.filter(m => m.department === dept).length
@@ -186,7 +222,7 @@ export default function MembersPage() {
                         {canCreate && (
                             <>
                                 <button className="btn btn-secondary btn-sm" onClick={() => setShowCsvImport(true)}><Upload size={14} /> Import CSV</button>
-                                <button className="btn btn-primary" onClick={() => { setEditId(null); setForm({ full_name: '', nim: '', email: '', phone: '', whatsapp: '', department: '', role: '', position: '' }); setShowModal(true) }}>
+                                <button className="btn btn-primary" onClick={() => { setEditId(null); setFormError(''); setForm({ full_name: '', nim: '', email: '', phone: '', whatsapp: '', department: '', role: '', position: '' }); setShowModal(true) }}>
                                     <Plus size={16} /> Tambah Anggota
                                 </button>
                             </>)}
@@ -228,7 +264,7 @@ export default function MembersPage() {
                                                  <td data-label="Kontak" style={{ fontSize: '0.8125rem', color: 'var(--color-text-secondary)' }}>{m.phone || '-'}</td>
                                                  <td>
                                                      <div style={{ display: 'flex', gap: 4 }}>
-                                                         {canCreate && <button className="btn btn-ghost btn-sm" onClick={() => { setForm({ full_name: m.full_name, nim: m.nim || '', email: m.email || '', phone: m.phone || '', whatsapp: m.whatsapp || '', department: m.department || '', role: m.role || '', position: m.position || '' }); setEditId(m.id); setShowModal(true) }}>Edit</button>}
+                                                         {canCreate && <button className="btn btn-ghost btn-sm" onClick={() => { setForm({ full_name: m.full_name, nim: m.nim || '', email: m.email || '', phone: m.phone || '', whatsapp: m.whatsapp || '', department: m.department || '', role: m.role || '', position: m.position || '' }); setEditId(m.id); setFormError(''); setShowModal(true) }}>Edit</button>}
                                                          {canResetPassword && <button className="btn btn-ghost btn-sm" style={{ color: '#6d28d9' }} onClick={() => handleResetPassword(m.id, m.full_name)} title="Reset password"><KeyRound size={13} /></button>}
                                                          {canDeleteMember && <button className="btn btn-ghost btn-sm" style={{ color: 'var(--color-danger)' }} onClick={() => handleDelete(m)}>Hapus</button>}
                                                      </div>
@@ -251,6 +287,7 @@ export default function MembersPage() {
                             </div>
                             <form onSubmit={handleSubmit}>
                                 <div className="modal-body">
+                                    {formError && <div role="alert" style={{ padding: '0.75rem', background: '#fef2f2', color: '#b91c1c', borderRadius: '0.5rem', marginBottom: '1rem', fontSize: '0.8125rem' }}>{formError}</div>}
                                     <div className="form-group"><label className="form-label">Nama Lengkap *</label><input className="form-input" required value={form.full_name} onChange={e => setForm({ ...form, full_name: e.target.value })} /></div>
                                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                                         <div className="form-group"><label className="form-label">NIM *</label><input className="form-input" required value={form.nim} onChange={e => setForm({ ...form, nim: e.target.value })} placeholder="1301XXXXXXX" /></div>
@@ -280,7 +317,7 @@ export default function MembersPage() {
                                 </div>
                                 <div className="modal-footer">
                                     <button type="button" className="btn btn-secondary" onClick={() => setShowModal(false)}>Batal</button>
-                                    <button type="submit" className="btn btn-primary">{editId ? 'Simpan' : 'Tambah'}</button>
+                                    <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Menyimpan...' : editId ? 'Simpan' : 'Tambah'}</button>
                                 </div>
                             </form>
                         </div>

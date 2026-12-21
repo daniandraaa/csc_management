@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { supabase } from '@/lib/supabase'
+import { supabase, requireSeasonId } from '@/lib/supabase'
 import { useCurrentUser } from '@/lib/auth'
 import { formatCurrency, formatDateShort, getInitials } from '@/lib/utils'
 import {
@@ -27,94 +27,124 @@ export default function DashboardPage() {
     const [quickStats, setQuickStats] = useState({ events: 0, sop: 0, pendingReimburse: 0, partners: 0 })
     const [topRankings, setTopRankings] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
+    const [loadError, setLoadError] = useState<string | null>(null)
+    const [loadedScope, setLoadedScope] = useState<string | null>(null)
 
     useEffect(() => {
+        let cancelled = false
+        const updates: (() => void)[] = []
+        async function checked<T extends { error: { message: string; code?: string } | null }>(request: PromiseLike<T>): Promise<T> {
+            const result = await request
+            if (result.error) {
+                const schemaMissing = ['42703', '42P01', 'PGRST200', 'PGRST204', 'PGRST205'].includes(result.error.code || '')
+                throw new Error(schemaMissing
+                    ? 'Migrasi season diperlukan. Data dashboard tidak ditampilkan sampai skema season tersedia.'
+                    : 'Data dashboard gagal dimuat. Tidak ada data ditampilkan.')
+            }
+            return result
+        }
         async function loadDashboardData() {
             setLoading(true)
+            setLoadError(null)
+            setLoadedScope(null)
+            try {
+                if (!currentUser) throw new Error('Silakan masuk untuk melihat dashboard season.')
+                const seasonId = requireSeasonId(currentUser.season_id)
             
-            // 1. Basic Stats
-            const { count: members } = await supabase.from('members').select('*', { count: 'exact', head: true })
-            const { count: programs } = await supabase.from('programs').select('*', { count: 'exact', head: true })
-            const { data: txns } = await supabase.from('financial_transactions').select('amount, type, transaction_date')
+                // 1. Basic Stats
+                const { count: members } = await checked(supabase.from('members').select('*', { count: 'exact', head: true }).eq('current_season_id', seasonId))
+                const { count: programs } = await checked(supabase.from('programs').select('*', { count: 'exact', head: true }).eq('season_id', seasonId))
+                const { data: txns } = await checked(supabase.from('financial_transactions').select('amount, type, transaction_date').eq('season_id', seasonId))
             
-            setMemberCount(members || 0)
-            setProgramCount(programs || 0)
+                updates.push(() => setMemberCount(members || 0))
+                updates.push(() => setProgramCount(programs || 0))
             
-            const income = txns?.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0) || 0
-            setTotalBudget(income)
+                const income = txns?.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0) || 0
+                updates.push(() => setTotalBudget(income))
 
-            // 2. My Attendance
-            if (currentUser) {
-                const { data: att } = await supabase.from('attendance_session_members').select('status').eq('member_id', currentUser.id)
-                if (att?.length) {
-                    const present = att.filter(a => a.status === 'present').length
-                    setMyAttendance({ rate: (present / att.length) * 100, present, total: att.length })
+                // 2. My Attendance
+                if (currentUser) {
+                    const { data: att } = await checked(supabase.from('attendance_session_members').select('status, session:attendance_sessions!inner(season_id)').eq('session.season_id', seasonId).eq('member_id', currentUser.id))
+                    const total = att?.length || 0
+                    const present = att?.filter(a => a.status === 'present').length || 0
+                    updates.push(() => setMyAttendance({ rate: total ? (present / total) * 100 : 0, present, total }))
                 }
+
+                // 3. Program Status Chart
+                const { data: progData } = await checked(supabase.from('programs').select('status').eq('season_id', seasonId))
+                const statusCounts: Record<string, number> = { 'completed': 0, 'on_going': 0, 'planned': 0, 'cancelled': 0 }
+                progData?.forEach(p => { if (statusCounts[p.status] !== undefined) statusCounts[p.status]++ })
+                updates.push(() => setProgramStatus([
+                    { name: 'Selesai', value: statusCounts.completed, color: '#22c55e' },
+                    { name: 'Proses', value: statusCounts.on_going, color: '#3b82f6' },
+                    { name: 'Rencana', value: statusCounts.planned, color: '#f59e0b' },
+                    { name: 'Batal', value: statusCounts.cancelled, color: '#ef4444' },
+                ]))
+
+                // 4. Finance Chart (last 6 months)
+                const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+                const financeMap: Record<string, { income: number, expense: number }> = {}
+                txns?.forEach(t => {
+                    const m = months[new Date(t.transaction_date).getMonth()]
+                    if (!financeMap[m]) financeMap[m] = { income: 0, expense: 0 }
+                    if (t.type === 'income') financeMap[m].income += t.amount
+                    else financeMap[m].expense += t.amount
+                })
+                const currentMonthIdx = new Date().getMonth()
+                const chartData = months.slice(Math.max(0, currentMonthIdx - 5), currentMonthIdx + 1).map(m => ({
+                    name: m,
+                    income: financeMap[m]?.income || 0,
+                    expense: financeMap[m]?.expense || 0
+                }))
+                updates.push(() => setFinanceHistory(chartData))
+
+                // 5. Recent Activities
+                const logs: any[] = []
+                const { data: rProg } = await checked(supabase.from('programs').select('id, name, created_at').eq('season_id', seasonId).order('created_at', { ascending: false }).limit(2))
+                const { data: rReim } = await checked(supabase.from('reimbursements').select('id, title, status, created_at').eq('season_id', seasonId).order('created_at', { ascending: false }).limit(2))
+                const { data: rDocs } = await checked(supabase.from('documents').select('id, title, created_at').eq('season_id', seasonId).order('created_at', { ascending: false }).limit(2))
+                const { data: rMemb } = await checked(supabase.from('members').select('id, full_name, created_at').eq('current_season_id', seasonId).order('created_at', { ascending: false }).limit(2))
+            
+                rProg?.forEach(p => logs.push({ id: `p-${p.id}`, action: `Program baru: ${p.name}`, time: formatDateShort(p.created_at), type: 'info', rawTime: p.created_at }))
+                rReim?.forEach(r => logs.push({ id: `r-${r.id}`, action: `Reimburse: ${r.title} (${r.status})`, time: formatDateShort(r.created_at), type: r.status === 'pending' ? 'warning' : 'success', rawTime: r.created_at }))
+                rDocs?.forEach(d => logs.push({ id: `d-${d.id}`, action: `Dokumen baru: ${d.title}`, time: formatDateShort(d.created_at), type: 'info', rawTime: d.created_at }))
+                rMemb?.forEach(m => logs.push({ id: `m-${m.id}`, action: `Anggota baru: ${m.full_name}`, time: formatDateShort(m.created_at), type: 'success', rawTime: m.created_at }))
+            
+                updates.push(() => setRecentLogs(logs.sort((a, b) => new Date(b.rawTime).getTime() - new Date(a.rawTime).getTime()).slice(0, 5)))
+
+                // 6. Quick Stats
+                const { count: sCount } = await checked(supabase.from('documents').select('*', { count: 'exact', head: true }).eq('season_id', seasonId).eq('category', 'SOP'))
+                const { count: rCount } = await checked(supabase.from('reimbursements').select('*', { count: 'exact', head: true }).eq('season_id', seasonId).eq('status', 'pending'))
+                const { count: pCount } = await checked(supabase.from('business_partners').select('*', { count: 'exact', head: true }).eq('season_id', seasonId))
+                const { count: eCount } = await checked(supabase.from('programs').select('*', { count: 'exact', head: true }).eq('season_id', seasonId))
+            
+                updates.push(() => setQuickStats({ events: eCount || 0, sop: sCount || 0, pendingReimburse: rCount || 0, partners: pCount || 0 }))
+
+                // 7. Top Performance (Current Month)
+                const currentMonthStr = `${months[currentMonthIdx]} ${new Date().getFullYear()}`
+                const { data: perf } = await checked(supabase.from('performance_rankings')
+                    .select('*, member:members!performance_rankings_member_id_fkey(full_name, department, photo_url)').eq('season_id', seasonId)
+                    .eq('period', currentMonthStr)
+                    .order('score', { ascending: false })
+                    .limit(5))
+                updates.push(() => setTopRankings(perf || []))
+            
+                if (!cancelled) {
+                    updates.forEach(update => update())
+                    setLoadedScope(`${currentUser.id}:${seasonId}`)
+                }
+            } catch (error) {
+                if (!cancelled) setLoadError(error instanceof Error ? error.message : 'Data dashboard gagal dimuat.')
+            } finally {
+                if (!cancelled) setLoading(false)
             }
-
-            // 3. Program Status Chart
-            const { data: progData } = await supabase.from('programs').select('status')
-            const statusCounts: Record<string, number> = { 'completed': 0, 'on_going': 0, 'planned': 0, 'cancelled': 0 }
-            progData?.forEach(p => { if (statusCounts[p.status] !== undefined) statusCounts[p.status]++ })
-            setProgramStatus([
-                { name: 'Selesai', value: statusCounts.completed, color: '#22c55e' },
-                { name: 'Proses', value: statusCounts.on_going, color: '#3b82f6' },
-                { name: 'Rencana', value: statusCounts.planned, color: '#f59e0b' },
-                { name: 'Batal', value: statusCounts.cancelled, color: '#ef4444' },
-            ])
-
-            // 4. Finance Chart (last 6 months)
-            const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-            const financeMap: Record<string, { income: number, expense: number }> = {}
-            txns?.forEach(t => {
-                const m = months[new Date(t.transaction_date).getMonth()]
-                if (!financeMap[m]) financeMap[m] = { income: 0, expense: 0 }
-                if (t.type === 'income') financeMap[m].income += t.amount
-                else financeMap[m].expense += t.amount
-            })
-            const currentMonthIdx = new Date().getMonth()
-            const chartData = months.slice(Math.max(0, currentMonthIdx - 5), currentMonthIdx + 1).map(m => ({
-                name: m,
-                income: financeMap[m]?.income || 0,
-                expense: financeMap[m]?.expense || 0
-            }))
-            setFinanceHistory(chartData)
-
-            // 5. Recent Activities
-            const logs: any[] = []
-            const { data: rProg } = await supabase.from('programs').select('id, name, created_at').order('created_at', { ascending: false }).limit(2)
-            const { data: rReim } = await supabase.from('reimbursements').select('id, title, status, created_at').order('created_at', { ascending: false }).limit(2)
-            const { data: rDocs } = await supabase.from('documents').select('id, title, created_at').order('created_at', { ascending: false }).limit(2)
-            const { data: rMemb } = await supabase.from('members').select('id, full_name, created_at').order('created_at', { ascending: false }).limit(2)
-            
-            rProg?.forEach(p => logs.push({ id: `p-${p.id}`, action: `Program baru: ${p.name}`, time: formatDateShort(p.created_at), type: 'info', rawTime: p.created_at }))
-            rReim?.forEach(r => logs.push({ id: `r-${r.id}`, action: `Reimburse: ${r.title} (${r.status})`, time: formatDateShort(r.created_at), type: r.status === 'pending' ? 'warning' : 'success', rawTime: r.created_at }))
-            rDocs?.forEach(d => logs.push({ id: `d-${d.id}`, action: `Dokumen baru: ${d.title}`, time: formatDateShort(d.created_at), type: 'info', rawTime: d.created_at }))
-            rMemb?.forEach(m => logs.push({ id: `m-${m.id}`, action: `Anggota baru: ${m.full_name}`, time: formatDateShort(m.created_at), type: 'success', rawTime: m.created_at }))
-            
-            setRecentLogs(logs.sort((a, b) => new Date(b.rawTime).getTime() - new Date(a.rawTime).getTime()).slice(0, 5))
-
-            // 6. Quick Stats
-            const { count: sCount } = await supabase.from('documents').select('*', { count: 'exact', head: true }).eq('category', 'SOP')
-            const { count: rCount } = await supabase.from('reimbursements').select('*', { count: 'exact', head: true }).eq('status', 'pending')
-            const { count: pCount } = await supabase.from('business_partners').select('*', { count: 'exact', head: true })
-            const { count: eCount } = await supabase.from('programs').select('*', { count: 'exact', head: true }) 
-            
-            setQuickStats({ events: eCount || 0, sop: sCount || 0, pendingReimburse: rCount || 0, partners: pCount || 0 })
-
-            // 7. Top Performance (Current Month)
-            const currentMonthStr = `${months[currentMonthIdx]} ${new Date().getFullYear()}`
-            const { data: perf } = await supabase.from('performance_rankings')
-                .select('*, member:members(full_name, department, photo_url)')
-                .eq('period', currentMonthStr)
-                .order('score', { ascending: false })
-                .limit(5)
-            setTopRankings(perf || [])
-            
-            setLoading(false)
         }
         loadDashboardData()
+        return () => { cancelled = true }
     }, [currentUser])
+    if (loadError || loading || !currentUser || loadedScope !== `${currentUser.id}:${currentUser.season_id}`) {
+        return <div className="page-container" role={loadError ? 'alert' : 'status'}>{loadError || 'Memuat dashboard season...'}</div>
+    }
 
     return (
         <div>
